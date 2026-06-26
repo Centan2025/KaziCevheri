@@ -1,0 +1,398 @@
+KazÄ± Cevheri
+Boulder Dash'in mobil yeniden yorumu
+Tam ÃœrÃ¼n ve Teknik Spesifikasyon DokÃ¼manÄ±
+Haziran 2026 â€” GeliÅŸtirici AI araÃ§larÄ± (Cursor / Antigravity) iÃ§in referans dokÃ¼man
+
+
+
+1. YÃ¶netici Ã¶zeti
+KazÄ± Cevheri, klasik Boulder Dash'in kazÄ± + yerÃ§ekimi + zincirleme tepki ruhunu modern mobil oyuncunun beklediÄŸi tek-parmak kontrol, fizik-tabanlÄ± gÃ¶rsel tatmin ve katmanlÄ± ilerleme sistemleriyle yeniden kurar. DÃ¶rt kanÄ±tlanmÄ±ÅŸ mobil mekaniÄŸi (fiziksel kazÄ±, idle Ã¼retim, merge ilerlemesi, asenkron sosyal rekabet) tek bir basit oturum dÃ¶ngÃ¼sÃ¼nde birleÅŸtirir.
+Bu dokÃ¼man iki amaca hizmet eder: (1) Ã¼rÃ¼nÃ¼n vizyonunu ve iÅŸ gerekÃ§esini anlatmak, (2) kod yazan bir AI aracÄ±nÄ±n hiÃ§bir ek bilgiye ihtiyaÃ§ duymadan projeyi uÃ§tan uca implemente edebilmesi iÃ§in yeterli teknik kesinlikte parametre, veri yapÄ±sÄ± ve algoritma saÄŸlamak. Ã‡ekirdek mekaniklerin yanÄ±nda yayÄ±n Ã¶ncesi gereken onboarding, bildirim, gizlilik, performans, eriÅŸilebilirlik ve platform konularÄ± da kapsanmÄ±ÅŸtÄ±r.
+2. Ã‡ekirdek oyun konsepti
+2.1 Oturum dÃ¶ngÃ¼sÃ¼
+Karakter otomatik ilerler; oyuncu sadece kazÄ± yÃ¶nÃ¼nÃ¼ (sol / saÄŸ / aÅŸaÄŸÄ±) seÃ§er.
+KazÄ±lan boÅŸluÄŸun Ã¼stÃ¼ndeki kayalar fizik motoruyla Ã§Ã¶ker; kaya-kaya-elmas zincirlemesi combo Ã§arpanÄ± tetikler.
+Risk basit ve sezgiseldir: oyuncu kendi kazdÄ±ÄŸÄ± kayanÄ±n altÄ±nda kalma riskiyle karÅŸÄ± karÅŸÄ±yadÄ±r, ekstra zamanlayÄ±cÄ± veya dÃ¼ÅŸman gerekmez.
+2.2 Merak tetikleyicileri
+BÃ¶lÃ¼m sonunda bir sonraki ÅŸaft sis altÄ±nda kÄ±smen gÃ¶sterilir.
+Her 5 bÃ¶lÃ¼mde gizemli kasa silÃ¼eti belirir; iÃ§eriÄŸi oynayarak veya anahtar biriktirerek aÃ§Ä±ÄŸa Ã§Ä±kar.
+GÃ¼nlÃ¼k giriÅŸ Ã¶dÃ¼lÃ¼nde deÄŸiÅŸken Ã¶dÃ¼l programÄ± (rastgele nadir Ã¶ÄŸe ÅŸansÄ±) kullanÄ±lÄ±r.
+2.3 Oturumlar arasÄ± katmanlar
+KazÄ± ekibi: uygulama kapalÄ±yken sÄ±nÄ±rlÄ± kapasitede pasif cevher Ã¼retir, geri dÃ¶nÃ¼ÅŸte rapor sunar.
+BirleÅŸtirme tahtasÄ±: toplanan parÃ§alar drill / TNT / mÄ±knatÄ±s gibi gÃ¼Ã§lendirmelere dÃ¶nÃ¼ÅŸÃ¼r, bu gÃ¼Ã§lendirmeler Ã§ekirdek dÃ¶ngÃ¼ye geri beslenir.
+Asenkron yarÄ±ÅŸ (MVP sonrasÄ±): gerÃ§ek zamanlÄ± olmayan hayalet skor karÅŸÄ±laÅŸtÄ±rmasÄ± ile hafif sosyal katman.
+3. Hedef pazar ve konumlandÄ±rma
+Ä°lk hedef pazar TÃ¼rkiye, Azerbaycan ve Orta Asya TÃ¼rkÃ§e/TÃ¼rki dil konuÅŸulan bÃ¶lgelerdir. GÃ¶rsel stil voxel/low-poly stilize ve doygun parÃ§acÄ±k efektleridir; ses baÄŸÄ±mlÄ±lÄ±ÄŸÄ± olmadan haptik ve gÃ¶rsel geri bildirim ana duyusal katmandÄ±r.
+3.1 Rakip kategorileri ve farklÄ±laÅŸma
+Mevcut mobil pazarda Ã¼Ã§ ayrÄ± kategori Ã¶ne Ã§Ä±kar: (1) serbest fizik tabanlÄ± kazÄ±/delme sandbox oyunlarÄ±, (2) idle madencilik oyunlarÄ±, (3) merge ilerleme oyunlarÄ±. Bu kategorilerin Ã§oÄŸu tek bir mekaniÄŸe odaklanÄ±r. KazÄ± Cevheri'nin farkÄ±, Ã¼Ã§Ã¼nÃ¼ grid-tabanlÄ±, beceri iÃ§eren ve kolay Ã¶ÄŸrenilen tek bir Ã§ekirdek dÃ¶ngÃ¼de birleÅŸtirmesidir.
+Bu analiz genel kategori gÃ¶zlemine dayanÄ±r; yayÄ±n Ã¶ncesi App Store ve Play Store'da â€œmining idleâ€, â€œdig gameâ€, â€œboulderâ€ gibi terimlerle gÃ¼ncel rakip taramasÄ± yapÄ±lÄ±p konumlandÄ±rma buna gÃ¶re kesinleÅŸtirilmelidir.
+4. Teknoloji yÄ±ÄŸÄ±nÄ±
+Motor: Unity 2022.3 LTS, proje ÅŸablonu: Universal 2D (URP)
+Render: URP 2D Renderer â€” 2D Lights (Global Light 2D, Spot Light 2D), normal map destekli Sprite-Lit-Default shader ile derinlik hissi
+Oyun mantÄ±ÄŸÄ± tamamen 2D grid koordinatlarÄ±nda (x, y) Ã§alÄ±ÅŸÄ±r; 3D model/kamera karmaÅŸÄ±klÄ±ÄŸÄ± yoktur
+GeliÅŸtirme yÃ¶ntemi: Cursor / Antigravity Ã¼zerinden AI-destekli kodlama
+Animasyon ve parÃ§acÄ±k: DOTween, Unity Particle System
+Analitik: Firebase Analytics veya GameAnalytics
+Hata takibi: Firebase Crashlytics
+Reklam: AdMob mediation
+Asenkron sosyal katman: Firebase Firestore
+Ä°Ã§erik gÃ¼ncellemeleri: Addressables
+
+5. Teknik mimari ve proje yapÄ±sÄ±
+Ã–nerilen Unity proje klasÃ¶r yapÄ±sÄ±:
+Assets/  _Project/    Scripts/      Core/            GameManager, GameState, SaveManager      Grid/             GridSystem, Cell, CellType, BoulderController, ChainReactionSolver      Input/            InputController, SwipeDetector      Generation/      ShaftGenerator, ShaftConfig      Idle/             IdleManager, IdleConfig      Merge/            MergeBoard, MergeItem, MergeTier      Progression/     FogOfWarController, VaultSystem, DailyRewardManager      Onboarding/      TutorialController      Notifications/   NotificationScheduler      UI/               HUDController, EndOfLevelScreen, MergeScreen, IdleScreen, VaultScreen, DailyRewardScreen      Monetization/    AdManager, IAPManager, SubscriptionManager, ConsentManager      Analytics/       AnalyticsManager, AnalyticsEvents, CrashReporting    Prefabs/    ScriptableObjects/    Scenes/             Boot, MainMenu, Gameplay
+Kural: her klasÃ¶rdeki sÄ±nÄ±flar sadece kendi sorumluluÄŸunu Ã¼stlenir; sistemler arasÄ± iletiÅŸim C# event/Action Ã¼zerinden yapÄ±lÄ±r, doÄŸrudan referans zinciri kurulmaz.
+6. Veri modelleri
+public enum CellType { Dirt, Empty, Boulder, Diamond, Wall, PlayerStart, Exit, VaultKey }public struct Cell {    public CellType type;    public int gemValue;    public bool isFalling;    public Vector2Int gridPos;}[CreateAssetMenu] public class ShaftConfig : ScriptableObject {    public int columns = 7;    public int rowsPerChunk = 20;    public float dirtDensity = 0.55f;    public float boulderDensity = 0.15f;    public float diamondDensity = 0.10f;    public int seed;}[System.Serializable] public class PlayerProgressData {    public int totalGems;    public int totalKeys;    public int currentShaftIndex;    public Dictionary<string,int> mergeInventory;    public string lastIdleCollectTimeIso;    public int dailyRewardStreak;    public List<bool> vaultsOpened;}
+7. Grid ve fizik sistemi
+Åaft 7 sÃ¼tun geniÅŸliÄŸinde, dikey kaydÄ±rmalÄ± sonsuz bir 2D gridtir (x, y koordinatlarÄ±; z sabit). Her hÃ¼cre Unity sahnesinde 0.5 birim x 0.5 birim alana karÅŸÄ±lÄ±k gelir. YerÃ§ekimi Ã§Ã¶zÃ¼mÃ¼ oyuncunun her hareketinden sonra Ã§alÄ±ÅŸÄ±r, animasyonlu olarak 0.08 saniyelik adÄ±mlarla ilerler.
+function ResolveGravity(grid):    changed = true    while changed:        changed = false        for row from bottom-1 to top:            for col in columns:                cell = grid[row][col]                below = grid[row+1][col]                if cell.type in {Boulder, Diamond} and below.type == Empty:                    Swap(cell, below)                    changed = true                elif cell.type == Boulder and below.type == Diamond:                    DestroyDiamond(below)                    AddComboStep()                    Swap(cell, below)                    changed = true    return grid
+Combo Ã§arpanÄ± formÃ¼lÃ¼: comboMultiplier = min(1 + 0.5 * chainCount, 5.0). chainCount, art arda 1.5 saniye iÃ§inde gerÃ§ekleÅŸen elmas yok etme sayÄ±sÄ±dÄ±r; 1.5 saniye iÃ§inde yeni tetikleme olmazsa sÄ±fÄ±rlanÄ±r. Ã–dÃ¼l formÃ¼lÃ¼: gemAward = 10 * comboMultiplier.
+8. Girdi sistemi
+EkranÄ±n sol / orta / saÄŸ Ã¼Ã§te birine dokunma = sol / aÅŸaÄŸÄ± / saÄŸ kazÄ± yÃ¶nÃ¼.
+Alternatif: sola/saÄŸa swipe = yÃ¶n deÄŸiÅŸtir, aÅŸaÄŸÄ± swipe = hÄ±zlandÄ±r.
+GiriÅŸ debouncing: ardÄ±ÅŸÄ±k giriÅŸler arasÄ±nda minimum 0.12 saniye.
+9. ProsedÃ¼rel ÅŸaft Ã¼retici
+Her ÅŸaft deterministik olarak seed = shaftIndex * 7919 ile Ã¼retilir, bÃ¶ylece aynÄ± ÅŸaft her zaman aynÄ± ÅŸekilde tekrar oynanabilir.
+Parametre
+BaÅŸlangÄ±Ã§ deÄŸeri
+Zorluk artÄ±ÅŸÄ±
+dirtDensity
+0.55
+her 10 ÅŸaftta -0.02 (min 0.35)
+boulderDensity
+0.15
+her 10 ÅŸaftta +0.01 (max 0.30)
+diamondDensity
+0.10
+sabit
+columns
+7
+sabit
+chunkHeight (satÄ±r)
+20
+sabit
+Garanti kuralÄ±: shaftIndex % 5 == 0 olan ÅŸaftlarda en az 1 VaultKey hÃ¼cresi garantili Ã¼retilir.
+10. Idle sistemi (kazÄ± ekibi)
+Parametre
+DeÄŸer
+Temel Ã¼retim hÄ±zÄ±
+2 cevher / dakika (seviye 1 ekip)
+Seviye baÅŸÄ±na artÄ±ÅŸ
++1 cevher / dakika (merge ile yÃ¼kseltilir, maksimum seviye 10)
+Offline cap (standart)
+4 saat
+Offline cap (Pro abone)
+8 saat
+Geri dÃ¶nÃ¼ÅŸ formÃ¼lÃ¼
+collected = min(elapsedMinutes, capMinutes) * productionRate
+11. BirleÅŸtirme (merge) sistemi
+Ã–ÄŸe tipleri: Drill, TNT, Magnet â€” her biri 5 seviyeli (Tier 1-5).
+Merge kuralÄ±: aynÄ± tip ve aynÄ± tier'dan 2 Ã¶ÄŸe birleÅŸince 1 Ã¼st tier Ã¶ÄŸe oluÅŸur.
+Tier 5 "Master" olur ve kalÄ±cÄ± pasif bonus verir: Master Drill -> kazÄ± animasyonu %20 hÄ±zlanÄ±r; Master TNT -> patlama yarÄ±Ã§apÄ± +1 hÃ¼cre; Master Magnet -> otomatik elmas toplama yarÄ±Ã§apÄ± +1 hÃ¼cre.
+Envanter kapasitesi 16 slot (4x4 grid); dolduÄŸunda yeni Ã¶ÄŸe dÃ¼ÅŸmez ve oyuncu birleÅŸtirmeye yÃ¶nlendirilir.
+
+12. Sis perdesi ve gizemli kasa sistemi
+Her ÅŸaft sonunda bir sonraki ÅŸaftÄ±n 3x3 Ã¶nizleme bloÄŸu %30 opaklÄ±kla, renksiz silÃ¼et olarak gÃ¶sterilir.
+Kasa tetikleme kuralÄ±: shaftIndex % 5 == 0 -> kasa gÃ¶rÃ¼nÃ¼r, aÃ§mak iÃ§in 3 VaultKey gerekir.
+Kasa Ã¶dÃ¼lÃ¼
+AÄŸÄ±rlÄ±k
+Not
+Cevher paketi
+%60
+standart Ã¶dÃ¼l
+Merge parÃ§asÄ± (rastgele tip)
+%25
+ilerlemeyi besler
+Nadir kozmetik
+%10
+koleksiyon deÄŸeri
+BÃ¼yÃ¼k cevher paketi
+%5
+jackpot hissi
+13. GÃ¼nlÃ¼k Ã¶dÃ¼l sistemi
+GÃ¼n
+Ã–dÃ¼l
+1
+50 cevher
+2
+1 anahtar
+3
+100 cevher
+4
+1 merge parÃ§asÄ± (rastgele tip)
+5
+2 anahtar
+6
+250 cevher
+7
+1 nadir kozmetik + 3 anahtar (bÃ¼yÃ¼k Ã¶dÃ¼l, dÃ¶ngÃ¼ sÄ±fÄ±rlanÄ±r)
+Streak kÄ±rÄ±lÄ±rsa GÃ¼n 1'e dÃ¶nÃ¼lÃ¼r; "streak koruma" IAP Ã¼rÃ¼nÃ¼ ile 1 gÃ¼n atlanabilir.
+14. Onboarding / ilk oturum deneyimi (FTUE)
+Uygulama aÃ§Ä±lÄ±r aÃ§Ä±lmaz menÃ¼ gÃ¶stermeden doÄŸrudan ilk ÅŸafta baÅŸlanÄ±r (sÄ±fÄ±r sÃ¼rtÃ¼nme).
+Ä°lk 3 hareket sistem tarafÄ±ndan yÃ¶nlendirilir: ekranda dokunma noktasÄ± vurgusu, oyuncu serbest bÄ±rakÄ±lmaz.
+Ä°lk ÅŸaft rastgele Ã¼retilmez; ilk boulder-elmas zinciri garanti tetiklenecek ÅŸekilde elle kurgulanÄ±r ("wow" anÄ± garantilenir).
+Ä°lk ÅŸaft sonunda idle sistemi tek satÄ±rlÄ±k ipucuyla tanÄ±tÄ±lÄ±r, modal/popup kullanÄ±lmaz.
+BirleÅŸtirme ekranÄ± ilk 3 ÅŸaft tamamlanana kadar kilitli kalÄ±r, ardÄ±ndan "yeni Ã¶zellik aÃ§Ä±ldÄ±" rozetiyle tanÄ±tÄ±lÄ±r.
+Kural: hiÃ§bir tutorial adÄ±mÄ± art arda 2'den fazla zorunlu modal/popup iÃ§ermemeli.
+15. Bildirim stratejisi
+Bildirim
+Tetiklenme koÅŸulu
+Mesaj tonu
+idle_ready
+idle Ã¼retim kapasitesi %100 dolduÄŸunda
+Ekip seni bekliyor, cevherleri topla
+daily_reward_ready
+son Ã¶dÃ¼l alÄ±mÄ±ndan 20 saat sonra
+BugÃ¼nÃ¼n Ã¶dÃ¼lÃ¼ hazÄ±r
+vault_available
+yeterli anahtar var ve kasa aÃ§Ä±lmamÄ±ÅŸsa
+Gizemli kasa seni bekliyor
+streak_at_risk
+streak dolmadan 2 saat Ã¶nce, o gÃ¼n aÃ§Ä±lmadÄ±ysa
+Serini kaybetme, az kaldÄ±
+Kural: gÃ¼nlÃ¼k maksimum 2 bildirim gÃ¶nderilir, kullanÄ±cÄ± ayarlardan tamamen kapatabilir.
+16. Ekran spesifikasyonlarÄ±
+Ekran
+Temel bileÅŸenler
+BootScreen
+Logo, yÃ¼kleme Ã§ubuÄŸu, sÃ¼rÃ¼m numarasÄ±
+MainMenu
+Oyna butonu, ekip/merge/gÃ¼nlÃ¼k Ã¶dÃ¼l kÄ±sayollarÄ±, ayarlar
+GameplayHUD
+Cevher sayacÄ±, anahtar sayacÄ±, combo rozeti, duraklat butonu
+EndOfLevelScreen
+Toplanan cevher Ã¶zeti, sis altÄ±nda bir sonraki ÅŸaft Ã¶nizlemesi, devam butonu
+IdleReturnScreen
+Yokken toplanan miktar, "2x Al" Ã¶dÃ¼llÃ¼ video butonu
+MergeScreen
+4x4 envanter grid, sÃ¼rÃ¼kle-bÄ±rak birleÅŸtirme, tier gÃ¶stergesi
+VaultScreen
+Kasa silÃ¼eti, anahtar sayacÄ±, aÃ§ butonu, Ã¶dÃ¼l animasyonu
+DailyRewardScreen
+7 gÃ¼nlÃ¼k ilerleme Ã§ubuÄŸu, bugÃ¼nÃ¼n Ã¶dÃ¼lÃ¼, al butonu
+ShopScreen
+IAP paketleri, Pro abonelik kartÄ±, fiyatlar
+SettingsScreen
+Bildirim aÃ§/kapa, haptik aÃ§/kapa, gizlilik/onay yÃ¶netimi, dil seÃ§imi
+17. Kaydetme / yÃ¼kleme ÅŸemasÄ±
+KayÄ±t JSON olarak yerel depoda saklanÄ±r:
+{  "totalGems": 1240,  "totalKeys": 4,  "currentShaftIndex": 12,  "mergeInventory": { "Drill_T2": 1, "TNT_T1": 2, "Magnet_T3": 1 },  "lastIdleCollectTimeIso": "2026-06-19T08:30:00Z",  "dailyRewardStreak": 3,  "vaultsOpened": [true, false, true]}
+Kural: her sahne geÃ§iÅŸinde ve her 30 saniyede bir otomatik kayÄ±t yapÄ±lÄ±r (force-quit durumunda en fazla son 30 saniyelik ilerleme kaybedilebilir).
+18. Monetizasyon entegrasyonu
+YerleÅŸim adÄ±
+DavranÄ±ÅŸ
+rewarded_continue
+Ezilince devam et
+rewarded_idle_double
+Idle Ã¶dÃ¼lÃ¼nÃ¼ 2x'le
+rewarded_fog_reveal
+Sis perdesini erken aÃ§
+interstitial_level_transition
+Åaft geÃ§iÅŸinde, maksimum 1 / 3 bÃ¶lÃ¼m sÄ±klÄ±ÄŸÄ±nda
+IAP SKU
+Ä°Ã§erik
+com.kazicevheri.removeads
+ReklamlarÄ± kaldÄ±r
+com.kazicevheri.keypack_small
+5 anahtar
+com.kazicevheri.keypack_large
+20 anahtar
+com.kazicevheri.pro_monthly
+Pro abonelik (aylÄ±k)
+com.kazicevheri.pro_yearly
+Pro abonelik (yÄ±llÄ±k)
+Pro abonelik faydalarÄ±: reklamsÄ±z + idle Ã¼retim x2 + gÃ¼nlÃ¼k +1 anahtar + offline cap 8 saat.
+
+19. Analitik olay ÅŸemasÄ±
+Olay adÄ±
+Parametreler
+Tetiklenme noktasÄ±
+level_start
+shaft_index
+ÅŸaft baÅŸÄ±nda
+level_complete
+shaft_index, gems_collected, combo_max, duration_sec
+ÅŸaft bitince
+boulder_crushed_by_player
+chain_count
+oyuncu ezilince
+vault_opened
+shaft_index, reward_type
+kasa aÃ§Ä±lÄ±nca
+merge_performed
+item_type, new_tier
+birleÅŸtirme anÄ±nda
+idle_collected
+amount, elapsed_minutes, doubled
+idle ekranÄ± aÃ§Ä±lÄ±nca
+ad_watched
+placement_id
+reklam tamamlanÄ±nca
+iap_purchase
+sku, price
+satÄ±n alma sonrasÄ±
+notification_opened
+notification_type
+bildirimden uygulamaya giriÅŸte
+20. Gizlilik ve uyumluluk
+KVKK (TÃ¼rkiye) ve ileride AB pazarÄ±na aÃ§Ä±lÄ±rsa GDPR uyumlu gizlilik politikasÄ± yayÄ±nlanÄ±r.
+iOS: App Tracking Transparency (ATT) izni reklam SDK'sÄ± baÅŸlatÄ±lmadan istenir; izin verilmezse kiÅŸiselleÅŸtirilmemiÅŸ reklam moduna dÃ¼ÅŸÃ¼lÃ¼r.
+Google UMP (User Messaging Platform) ile reklam onay formu entegre edilir (EEA/UK iÃ§in zorunlu, diÄŸer bÃ¶lgelerde de iyi pratik).
+YaÅŸ derecelendirmesi hedefi: PEGI 3 / ESRB Everyone; maÄŸaza baÅŸvurusunda IARC anketi doldurulur.
+Abonelik/IAP akÄ±ÅŸÄ±nda Apple ve Google'Ä±n otomatik yenileme bildirim kuralarÄ±na uyulur, iptal/yenileme ÅŸartlarÄ± satÄ±n alma ekranÄ±nda aÃ§Ä±kÃ§a belirtilir.
+21. Performans bÃ¼tÃ§esi
+Metrik
+Hedef
+Hedef FPS (orta segment Android)
+60 FPS sabit
+Hedef FPS (dÃ¼ÅŸÃ¼k segment, Ã¶r. 2GB RAM)
+minimum 30 FPS, otomatik kalite dÃ¼ÅŸÃ¼rme
+Draw call bÃ¼tÃ§esi (sahne baÅŸÄ±na)
+â‰¤ 80
+Bellek kullanÄ±mÄ± (aktif sahne)
+â‰¤ 350 MB
+Uygulama paket boyutu (ilk indirme)
+â‰¤ 150 MB (ek iÃ§erik Addressables ile sonradan indirilir)
+Cihaz segmentine gÃ¶re DÃ¼ÅŸÃ¼k/Orta/YÃ¼ksek olmak Ã¼zere 3 kademeli URP kalite profili tanÄ±mlanÄ±r; ilk aÃ§Ä±lÄ±ÅŸta basit bir kare sÃ¼resi Ã¶lÃ§Ã¼mÃ¼yle profil otomatik atanÄ±r.
+22. EriÅŸilebilirlik
+Elmas/kaya/anahtar gibi Ã¶ÄŸeler sadece renkle deÄŸil, farklÄ± ikon/ÅŸekille de ayÄ±rt edilir (renk kÃ¶rlÃ¼ÄŸÃ¼ gÃ¼venli tasarÄ±m).
+Dokunma hedefleri minimum 44x44 pt (Apple HIG / Material Design standardÄ±).
+Metin boyutu sistem ayarÄ±na gÃ¶re Ã¶lÃ§eklenebilir.
+Haptik geri bildirim ayarlardan kapatÄ±labilir.
+23. Platform Ã¶zel notlar
+Android: Google Play Store birincil maÄŸaza; Orta Asya'da Huawei AppGallery payÄ±na gÃ¶re Faz 7/8'de ayrÄ± APK (HMS Ads) deÄŸerlendirilir.
+iOS: IAP/abonelik incelemesi Android'e gÃ¶re daha uzun sÃ¼rebilir (ortalama 1-3 gÃ¼n); fiyatlandÄ±rma App Store Connect Ã¼zerinden bÃ¶lgesel ayarlanÄ±r.
+Android: bÃ¼yÃ¼k sezonluk varlÄ±klar Play Asset Delivery / Addressables ile ilk indirme dÄ±ÅŸÄ±nda tutulur.
+
+24. KPI hedefleri
+AÅŸaÄŸÄ±daki deÄŸerler hibrit-casual + idle karmasÄ± oyunlar iÃ§in tipik sektÃ¶r aralÄ±klarÄ±dÄ±r; kesin hedef olarak deÄŸil, soft launch sÄ±rasÄ±nda doÄŸrulanacak yÃ¶n gÃ¶sterici referans olarak okunmalÄ±dÄ±r.
+Metrik
+Tipik sektÃ¶r aralÄ±ÄŸÄ±
+Not
+D1 retention
+%25 - %35
+Onboarding (BÃ¶lÃ¼m 14) bu aralÄ±ÄŸÄ± doÄŸrudan etkiler
+D7 retention
+%8 - %15
+Idle + merge katmanÄ± bu metriÄŸi gÃ¼Ã§lendirir
+D30 retention
+%3 - %6
+CanlÄ± operasyon ve sezon iÃ§erikleri kritik
+ARPDAU
+$0.03 - $0.08
+Pazara ve reklam doluluÄŸuna gÃ¶re deÄŸiÅŸir
+Ortalama oturum sÃ¼resi
+3 - 6 dk
+Hypercasual aralÄ±ÄŸÄ±nda
+25. GeliÅŸtirme yol haritasÄ±
+Her faz sonunda oynanabilir bir build hedeflenir; AI kod aracÄ± her fazÄ± baÄŸÄ±msÄ±z bir gÃ¶rev olarak alabilir.
+Faz
+SÃ¼re
+Ana Ã§Ä±ktÄ±lar
+Faz 0 â€“ Konsept doÄŸrulama
+Hafta 1-2
+Ã‡ekirdek fizik prototipi (BÃ¶lÃ¼m 7), "satisfying" his testi, 10-15 kiÅŸilik kapalÄ± test
+Faz 1 â€“ Ã‡ekirdek dÃ¶ngÃ¼ MVP
+Hafta 3-6
+Girdi sistemi (8), ÅŸaft Ã¼retici (9), combo sistemi (7), temel HUD, onboarding (14)
+Faz 2 â€“ Idle + merge katmanlarÄ±
+Hafta 7-10
+Idle sistemi (10), merge sistemi (11), gÃ¼Ã§lendirme entegrasyonu
+Faz 3 â€“ Merak / ilerleme sistemleri
+Hafta 11-13
+Sis perdesi + kasa (12), gÃ¼nlÃ¼k Ã¶dÃ¼l (13), bildirim altyapÄ±sÄ± (15)
+Faz 4 â€“ Monetizasyon ve uyumluluk
+Hafta 14-15
+Reklam ve IAP entegrasyonu (18), gizlilik/onay akÄ±ÅŸÄ± (20)
+Faz 5 â€“ GÃ¶rsel cilalama ve optimizasyon
+Hafta 16-17
+URP 2D varlÄ±k seti, parÃ§acÄ±k + haptik geri bildirim, performans bÃ¼tÃ§esi (21)
+Faz 6 â€“ Analitik + soft launch hazÄ±rlÄ±ÄŸÄ±
+Hafta 18-19
+Analitik entegrasyonu (19), Crashlytics, kapalÄ± beta, A/B test altyapÄ±sÄ±, ASO
+Faz 7 â€“ Soft launch
+Hafta 20-23
+TR / AZ / Orta Asya kademeli Ã§Ä±kÄ±ÅŸ, ekonomi ve zorluk ayarÄ±
+Faz 8 â€“ Global Ã§Ä±kÄ±ÅŸ ve Ã¶lÃ§ekleme
+Hafta 24+
+Lokalizasyon geniÅŸletme, UA kampanyalarÄ±, canlÄ± operasyon takvimi (BÃ¶lÃ¼m 26)
+26. CanlÄ± operasyon takvimi
+Ä°Ã§erik tipi
+Kadans
+Ã–rnek
+Sezonluk tema (gÃ¶rsel + kozmetik)
+6-8 haftada bir
+"Buzul MaÄŸarasÄ±" sezonu
+SÄ±nÄ±rlÄ± sÃ¼reli etkinlik
+2 haftada bir
+Hafta sonu 2x cevher Ã§arpanÄ±
+Yeni merge Ã¶ÄŸesi/tier
+8-10 haftada bir
+yeni alet tipi (Lazer Matkap)
+Asenkron skor tablosu sÄ±fÄ±rlama
+haftalÄ±k
+yeni sezon liderlik tablosu
+27. Risk deÄŸerlendirmesi
+Risk
+OlasÄ±lÄ±k
+Etki
+Azaltma stratejisi
+Ã‡ekirdek mekanik yeterince tatmin edici olmayabilir
+Orta
+YÃ¼ksek
+Faz 0'da erken prototip testi, fizik ayarlarÄ±nda hÄ±zlÄ± iterasyon
+DÃ¶rt katmanlÄ± sistem karmaÅŸÄ±klaÅŸabilir
+YÃ¼ksek
+Orta
+MVP'de asenkron PvP'yi Ã§Ä±kar, sadece idle + merge ile baÅŸla
+Tek geliÅŸtirici + AI araÃ§larÄ±yla geliÅŸtirme hÄ±zÄ± sÄ±nÄ±rlÄ± kalabilir
+Orta
+Orta
+FazlarÄ± kÃ¼Ã§Ã¼k parÃ§alara bÃ¶l, her faz sonunda test edilebilir build hedefle
+Reklam doygunluÄŸu deneyimi bozabilir
+Orta
+YÃ¼ksek
+Ã–dÃ¼llÃ¼-video Ã¶ncelikli yaklaÅŸÄ±m, geÃ§iÅŸ reklamÄ± sÄ±klÄ±ÄŸÄ± sÄ±nÄ±rlÄ± tutulur
+Soft launch Ã¶rneklem bÃ¼yÃ¼klÃ¼ÄŸÃ¼ kÃ¼Ã§Ã¼k kalabilir
+DÃ¼ÅŸÃ¼k
+Orta
+TR + AZ + Orta Asya kombinasyonu ile Ã¶rneklem bÃ¼yÃ¼tÃ¼lÃ¼r
+MaÄŸaza inceleme/uyumluluk reddi (gizlilik, izinler)
+Orta
+YÃ¼ksek
+BÃ¶lÃ¼m 20'deki uyumluluk listesi Faz 4'te tamamlanÄ±r, baÅŸvuru Ã¶ncesi kontrol edilir
+28. Kabul kriterleri (Definition of Done)
+Fizik: 50 ardÄ±ÅŸÄ±k rastgele Ã¼retilmiÅŸ ÅŸaftta sonsuz dÃ¶ngÃ¼ veya grid taÅŸmasÄ± oluÅŸmamalÄ±.
+Idle: uygulama 10 saat kapalÄ± kaldÄ±ÄŸÄ±nda toplanan miktar, ilgili cap deÄŸerinin Ã¼stÃ¼ne Ã§Ä±kmamalÄ±.
+Merge: envanter dolu iken yeni Ã¶ÄŸe dÃ¼ÅŸmemeli, oyuncuya gÃ¶rsel uyarÄ± gÃ¶sterilmeli.
+KayÄ±t: zorla kapatma (force-quit) durumunda en fazla son 30 saniyelik ilerleme kaybedilebilir, Ã¶ncesi kalÄ±cÄ± olmalÄ±.
+Kasa: shaftIndex % 5 == 0 koÅŸulu dÄ±ÅŸÄ±nda kasa gÃ¶rÃ¼nmemeli; anahtar sayÄ±sÄ± 3'ten azken aÃ§ma butonu pasif olmalÄ±.
+Reklam: interstitial_level_transition sÄ±klÄ±ÄŸÄ± 3 bÃ¶lÃ¼mde 1'i aÅŸmamalÄ±.
+Bildirim: gÃ¼nlÃ¼k gÃ¶nderilen bildirim sayÄ±sÄ± 2'yi aÅŸmamalÄ±, kullanÄ±cÄ± kapatma seÃ§eneÄŸi Ã§alÄ±ÅŸmalÄ±.
+Performans: orta segment referans cihazda 60 FPS, dÃ¼ÅŸÃ¼k segmentte minimum 30 FPS Ã¶lÃ§Ã¼lmeli (BÃ¶lÃ¼m 21).
+29. QA ve test altyapÄ±sÄ±
+Firebase Crashlytics entegrasyonu Faz 1'den itibaren aktif tutulur (erken hata yakalama).
+KapalÄ± beta kanalÄ±: Android Internal Testing track + iOS TestFlight, Faz 6'da 50-100 kiÅŸilik dÄ±ÅŸ test grubu.
+Otomatik smoke test: her build'de 50 rastgele ÅŸaftÄ±n fizik Ã§Ã¶zÃ¼cÃ¼sÃ¼nÃ¼n hatasÄ±z tamamlanmasÄ± kontrol edilir (BÃ¶lÃ¼m 28, madde 1 ile baÄŸlantÄ±lÄ±).
+30. Oyuncu segmentasyonu
+Segment
+TanÄ±m
+Monetizasyon yaklaÅŸÄ±mÄ±
+Casual (Ã§oÄŸunluk)
+GÃ¼nde 1-2 oturum, harcama yapmaz
+Reklam geliri ana kanal, sÃ¼rtÃ¼nmesiz deneyim
+Orta harcayan
+Ara sÄ±ra kÃ¼Ã§Ã¼k IAP
+Anahtar paketleri, kozmetik teklif noktalarÄ±
+Whale (az sayÄ±da, yÃ¼ksek deÄŸer)
+Pro abonelik + bÃ¼yÃ¼k paketler
+Ã–zel kozmetik, erken sezon eriÅŸimi
+31. Marka kimliÄŸi yÃ¶nÃ¼
+Renk paleti: toprak tonlarÄ± (kahve/amber) + parlak teal/yeÅŸil elmas vurgusu.
+Ä°kon yÃ¶nÃ¼: tek ikonik Ã¶ÄŸe (parlayan elmas + kazma silÃ¼eti), sade arka plan, kÃ¼Ã§Ã¼k boyutta okunaklÄ±.
+Metin tonu: sÄ±cak, eÄŸlenceli, abartÄ±sÄ±z TÃ¼rkÃ§e gÃ¼nlÃ¼k dil.
+32. Sonraki adÄ±mlar
+Faz 0 prototipini baÅŸlat: tek sahne, BÃ¶lÃ¼m 7'deki fizik algoritmasÄ± ile kazÄ± + Ã§Ã¶kme mekaniÄŸi.
+Ã‡ekirdek hissi 1 hafta iÃ§inde kÃ¼Ã§Ã¼k bir test grubuyla doÄŸrula.
+Faz 0 onayÄ± sonrasÄ± Faz 1'e geÃ§iÅŸ kararÄ±nÄ± ver; onay yoksa fizik/kontrol ÅŸemasÄ±nÄ± yeniden tasarla.

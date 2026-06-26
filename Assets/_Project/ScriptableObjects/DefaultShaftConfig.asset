@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdea12aaa0110874580c64ac7b677e52, type: 3}
+  m_Name: DefaultShaftConfig
+  m_EditorClassIdentifier: Assembly-CSharp::KaziCevheri.Generation.ShaftConfig
+  columns: 7
+  rowsPerChunk: 20
+  dirtDensity: 0.55
+  boulderDensity: 0.15
+  diamondDensity: 0.1
+  seed: 0
