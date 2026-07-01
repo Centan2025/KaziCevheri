@@ -16,6 +16,7 @@ namespace KaziCevheri.Core
 
         [Header("Settings")]
         [SerializeField] private float moveSpeed = 12f;
+        public float MoveSpeed => moveSpeed;
         [SerializeField] private Sprite playerSprite;
 
         private Vector2Int gridPos;
@@ -73,8 +74,22 @@ namespace KaziCevheri.Core
             transform.localPosition = targetLocalPos;
 
             // Grid hücre boyutuna göre oyuncu karakterini otomatik ölçeklendiriyoruz
-            float scaleFactor = gridSystem.CellSize / 0.5f;
-            transform.localScale = new Vector3(scaleFactor, scaleFactor, 1f);
+            if (spriteRenderer != null && spriteRenderer.sprite != null)
+            {
+                Sprite s = spriteRenderer.sprite;
+                float spriteWidth = s.rect.width / s.pixelsPerUnit;
+                float spriteHeight = s.rect.height / s.pixelsPerUnit;
+
+                float scaleX = (spriteWidth > 0f) ? (gridSystem.CellSize / spriteWidth) : 1f;
+                float scaleY = (spriteHeight > 0f) ? (gridSystem.CellSize / spriteHeight) : 1f;
+
+                transform.localScale = new Vector3(scaleX, scaleY, 1f);
+            }
+            else
+            {
+                float scaleFactor = gridSystem.CellSize / 0.5f;
+                transform.localScale = new Vector3(scaleFactor, scaleFactor, 1f);
+            }
 
             isMoving = false;
             gameObject.SetActive(true);
@@ -197,10 +212,38 @@ namespace KaziCevheri.Core
                 }
             }
 
-            // Dig interactions
-            if (targetCell.type.IsDirt() || targetCell.type.IsDiamond() || targetCell.type == CellType.VaultKey || targetCell.type == CellType.Key || targetCell.type == CellType.Crystal || targetCell.type == CellType.TNT)
+            if (targetCell.type.IsDirt() || targetCell.type.IsDiamond() || targetCell.type == CellType.VaultKey || 
+                targetCell.type == CellType.Key || targetCell.type == CellType.Crystal || targetCell.type == CellType.TNT ||
+                targetCell.type == CellType.CrystalEnergy || targetCell.type == CellType.AncientPart || 
+                targetCell.type == CellType.SecretCapsule || targetCell.type == CellType.RadioactiveCrystal)
             {
                 dug = true;
+
+                if (targetCell.type.IsDirt())
+                {
+                    var terrainRenderer = gridSystem.SmoothTerrainRenderer;
+                    if (terrainRenderer != null)
+                    {
+                        var config = terrainRenderer.StyleConfig;
+                        var style = config != null ? config.GetStyleForCellType(targetCell.type) : null;
+                        Vector3 dirV = new Vector3(dirX, -dirY, 0f);
+                        Vector3 spawnPos = transform.position + dirV * (gridSystem.CellSize * 0.5f);
+
+                        if (style != null && style.destructionEffect != null)
+                        {
+                            GameObject effectGo = Instantiate(style.destructionEffect, spawnPos, Quaternion.identity);
+                            Destroy(effectGo, 2f);
+                        }
+                        else
+                        {
+                            Color pColor = style != null ? style.fillColor : new Color(0.45f, 0.3f, 0.15f, 1f);
+                            terrainRenderer.SpawnDigParticles(spawnPos, pColor);
+                        }
+                    }
+
+                    // Try spawning loot in adjacent empty or dirt cell
+                    TrySpawnExcavationLoot(targetPos);
+                }
                 
                 if (targetCell.type.IsDiamond())
                 {
@@ -225,6 +268,39 @@ namespace KaziCevheri.Core
                     ExplodeTNTAt(targetPos.y, targetPos.x);
                     OnTNTExploded?.Invoke();
                     return true;
+                }
+                else if (targetCell.type == CellType.CrystalEnergy)
+                {
+                    SaveManager.Instance.Progress.totalGems += 2;
+                    SaveManager.Instance.SaveProgress();
+                }
+                else if (targetCell.type == CellType.AncientPart)
+                {
+                    SaveManager.Instance.Progress.collectedAncientParts++;
+                    if (SaveManager.Instance.Progress.collectedAncientParts >= 3)
+                    {
+                        SaveManager.Instance.Progress.collectedAncientParts = 0;
+                        if (UnityEngine.Random.value < 0.5f)
+                        {
+                            SaveManager.Instance.Progress.magnetForceUpgradeLevel++;
+                            Debug.Log($"Magnet Upgrade Level Up! Now Level: {SaveManager.Instance.Progress.magnetForceUpgradeLevel}");
+                        }
+                        else
+                        {
+                            SaveManager.Instance.Progress.laserCapacityUpgradeLevel++;
+                            Debug.Log($"Laser Capacity Level Up! Now Level: {SaveManager.Instance.Progress.laserCapacityUpgradeLevel}");
+                        }
+                    }
+                    SaveManager.Instance.SaveProgress();
+                }
+                else if (targetCell.type == CellType.SecretCapsule)
+                {
+                    OpenSecretCapsule(targetPos.y, targetPos.x);
+                }
+                else if (targetCell.type == CellType.RadioactiveCrystal)
+                {
+                    SaveManager.Instance.Progress.totalGems += 5;
+                    SaveManager.Instance.SaveProgress();
                 }
 
                 gridSystem.SetCellType(targetPos.y, targetPos.x, CellType.Empty);
@@ -603,6 +679,78 @@ namespace KaziCevheri.Core
             }
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 64f);
+        }
+
+        private void TrySpawnExcavationLoot(Vector2Int dugPos)
+        {
+            if (UnityEngine.Random.value > 0.15f) return; // 15% chance to spawn loot
+
+            CellType lootType;
+            float r = UnityEngine.Random.value;
+            if (r < 0.50f) lootType = CellType.CrystalEnergy;
+            else if (r < 0.75f) lootType = CellType.AncientPart;
+            else if (r < 0.90f) lootType = CellType.SecretCapsule;
+            else lootType = CellType.RadioactiveCrystal;
+
+            Vector2Int[] spawnOffsets = {
+                new Vector2Int(-1, 0), // Above
+                new Vector2Int(1, 0),  // Below
+                new Vector2Int(0, -1), // Left
+                new Vector2Int(0, 1)   // Right
+            };
+
+            // Shuffle offsets
+            for (int i = 0; i < spawnOffsets.Length; i++)
+            {
+                int rnd = UnityEngine.Random.Range(0, spawnOffsets.Length);
+                var temp = spawnOffsets[i];
+                spawnOffsets[i] = spawnOffsets[rnd];
+                spawnOffsets[rnd] = temp;
+            }
+
+            foreach (var offset in spawnOffsets)
+            {
+                Vector2Int spawnPos = dugPos + offset;
+                if (gridSystem.IsValidCoords(spawnPos.y, spawnPos.x))
+                {
+                    Cell cell = gridSystem.GetCell(spawnPos.y, spawnPos.x);
+                    if (cell.type == CellType.Empty)
+                    {
+                        Cell lootCell = new Cell
+                        {
+                            type = lootType,
+                            gemValue = (lootType == CellType.RadioactiveCrystal) ? 10 : 0,
+                            isFalling = false,
+                            gridPos = spawnPos,
+                            metadata = (lootType == CellType.RadioactiveCrystal) ? 10 : 0
+                        };
+                        gridSystem.SetCell(spawnPos.y, spawnPos.x, lootCell);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void OpenSecretCapsule(int r, int c)
+        {
+            float rand = UnityEngine.Random.value;
+            if (rand < 0.33f)
+            {
+                Debug.Log("Secret Capsule: Mini Bomb exploded!");
+                ExplodeTNTAt(r, c);
+            }
+            else if (rand < 0.66f)
+            {
+                Debug.Log("Secret Capsule: Found 10 Extra Gems!");
+                SaveManager.Instance.Progress.totalGems += 10;
+                SaveManager.Instance.SaveProgress();
+            }
+            else
+            {
+                Debug.Log("Secret Capsule: Unlocked a random skin!");
+                SaveManager.Instance.Progress.unlockedCosmetics.Add("SecretSkin_" + UnityEngine.Random.Range(1, 5));
+                SaveManager.Instance.SaveProgress();
+            }
         }
     }
 }

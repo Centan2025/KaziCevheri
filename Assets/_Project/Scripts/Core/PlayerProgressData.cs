@@ -19,6 +19,11 @@ namespace KaziCevheri.Core
         public List<string> unlockedCosmetics = new List<string>();
         public List<string> unlockedCodexItems = new List<string>();
 
+        // Loot & Upgrade Progression Expansion
+        public int collectedAncientParts = 0;
+        public int magnetForceUpgradeLevel = 0;
+        public int laserCapacityUpgradeLevel = 0;
+
         // Conscious adaptation for Unity JsonUtility limitations:
         // JsonUtility does not support direct serialization of Dictionary<string, int>.
         // We use parallel lists to store keys and values, which are converted to/from 

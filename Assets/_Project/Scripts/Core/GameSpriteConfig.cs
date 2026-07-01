@@ -37,6 +37,18 @@ namespace KaziCevheri.Core
         public Sprite oneWayGateSprite;
         public Sprite timedBlockSprite;
 
+        [Header("New Expansion Cells")]
+        public Sprite metalBoulderSprite;
+        public Sprite ironBallSprite;
+        public Sprite crystalEnergySprite;
+        public Sprite ancientPartSprite;
+        public Sprite secretCapsuleSprite;
+        public Sprite radioactiveCrystalSprite;
+        public Sprite laserSourceSprite;
+        public Sprite mirrorSlashSprite;
+        public Sprite mirrorBackslashSprite;
+        public Sprite goldSprite;
+
         public Sprite GetSpriteForCellType(CellType type)
         {
             switch (type)
@@ -106,6 +118,18 @@ namespace KaziCevheri.Core
                 case CellType.FallingFloor: return fallingFloorSprite;
                 case CellType.OneWayGate: return oneWayGateSprite;
                 case CellType.TimedBlock: return timedBlockSprite;
+
+                case CellType.MetalBoulder: return metalBoulderSprite;
+                case CellType.IronBall: return ironBallSprite;
+                case CellType.CrystalEnergy: return crystalEnergySprite;
+                case CellType.AncientPart: return ancientPartSprite;
+                case CellType.SecretCapsule: return secretCapsuleSprite;
+                case CellType.RadioactiveCrystal: return radioactiveCrystalSprite;
+                case CellType.LaserSource: return laserSourceSprite;
+                case CellType.MirrorSlash: return mirrorSlashSprite;
+                case CellType.MirrorBackslash: return mirrorBackslashSprite;
+                case CellType.Gold: return goldSprite;
+
                 default: return null;
             }
         }

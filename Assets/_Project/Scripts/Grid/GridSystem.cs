@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace KaziCevheri.Grid
 {
@@ -8,6 +9,7 @@ namespace KaziCevheri.Grid
         private GameObject[,] visualGrid;
         private SpriteRenderer[,] spriteRenderers;
         [SerializeField] private SmoothTerrainRenderer smoothTerrainRenderer;
+        public SmoothTerrainRenderer SmoothTerrainRenderer => smoothTerrainRenderer;
         [SerializeField] private Material terrainMaterial;
 
         [SerializeField] private float cellSize = 0.5f;
@@ -15,6 +17,7 @@ namespace KaziCevheri.Grid
 
         // Smooth animation: each cell has an offset that lerps toward zero
         private Vector3[,] visualOffsets;
+        private bool[,] wiggleCells;
         private const float AnimLerpSpeed = 12f;
 
         private int columns;
@@ -50,6 +53,18 @@ namespace KaziCevheri.Grid
         [SerializeField] private Sprite fallingFloorSprite;
         [SerializeField] private Sprite oneWayGateSprite;
         [SerializeField] private Sprite timedBlockSprite;
+
+        [Header("Expansion Sprites")]
+        [SerializeField] private Sprite metalBoulderSprite;
+        [SerializeField] private Sprite ironBallSprite;
+        [SerializeField] private Sprite crystalEnergySprite;
+        [SerializeField] private Sprite ancientPartSprite;
+        [SerializeField] private Sprite secretCapsuleSprite;
+        [SerializeField] private Sprite radioactiveCrystalSprite;
+        [SerializeField] private Sprite laserSourceSprite;
+        [SerializeField] private Sprite mirrorSlashSprite;
+        [SerializeField] private Sprite mirrorBackslashSprite;
+        [SerializeField] private Sprite goldSprite;
 
         public int Columns => columns;
         public int Rows => rows;
@@ -132,6 +147,18 @@ namespace KaziCevheri.Grid
                 case CellType.FallingFloor: return fallingFloorSprite;
                 case CellType.OneWayGate: return oneWayGateSprite;
                 case CellType.TimedBlock: return timedBlockSprite;
+
+                case CellType.MetalBoulder: return metalBoulderSprite;
+                case CellType.IronBall: return ironBallSprite;
+                case CellType.CrystalEnergy: return crystalEnergySprite;
+                case CellType.AncientPart: return ancientPartSprite;
+                case CellType.SecretCapsule: return secretCapsuleSprite;
+                case CellType.RadioactiveCrystal: return radioactiveCrystalSprite;
+                case CellType.LaserSource: return laserSourceSprite;
+                case CellType.MirrorSlash: return mirrorSlashSprite;
+                case CellType.MirrorBackslash: return mirrorBackslashSprite;
+                case CellType.Gold: return goldSprite;
+
                 default: return null;
             }
         }
@@ -190,19 +217,63 @@ namespace KaziCevheri.Grid
             // Smooth animate all cell visuals toward their target positions
             if (visualGrid == null || visualOffsets == null) return;
 
+            float speed = 12f;
+            var player = FindFirstObjectByType<KaziCevheri.Core.PlayerCharacter>();
+            if (player != null)
+            {
+                speed = player.MoveSpeed;
+            }
+
             for (int r = 0; r < rows; r++)
             {
                 for (int c = 0; c < columns; c++)
                 {
                     if (visualGrid[r, c] == null) continue;
-                    if (visualOffsets[r, c].sqrMagnitude < 0.0001f)
+
+                    bool hasOffset = visualOffsets[r, c].sqrMagnitude > 0.0001f;
+                    bool isWiggling = wiggleCells != null && wiggleCells[r, c];
+
+                    if (!hasOffset && !isWiggling)
                     {
                         visualOffsets[r, c] = Vector3.zero;
+                        visualGrid[r, c].transform.localRotation = Quaternion.identity;
+                        visualGrid[r, c].transform.localPosition = GridToLocalPosition(r, c);
                         continue;
                     }
 
-                    visualOffsets[r, c] = Vector3.Lerp(visualOffsets[r, c], Vector3.zero, Time.deltaTime * AnimLerpSpeed);
-                    visualGrid[r, c].transform.localPosition = GridToLocalPosition(r, c) + visualOffsets[r, c];
+                    if (!hasOffset)
+                    {
+                        visualOffsets[r, c] = Vector3.zero;
+                        visualGrid[r, c].transform.localRotation = Quaternion.identity;
+                    }
+                    else
+                    {
+                        // Rotate towards identity dynamically to match movement duration
+                        float remainingDistance = visualOffsets[r, c].magnitude;
+                        float angleRemaining = Quaternion.Angle(visualGrid[r, c].transform.localRotation, Quaternion.identity);
+                        if (angleRemaining > 0.01f && remainingDistance > 0.001f)
+                        {
+                            float timeRemaining = remainingDistance / speed;
+                            float angularSpeed = (timeRemaining > 0.001f) ? (angleRemaining / timeRemaining) : 1000f;
+                            visualGrid[r, c].transform.localRotation = Quaternion.RotateTowards(visualGrid[r, c].transform.localRotation, Quaternion.identity, Time.deltaTime * angularSpeed);
+                        }
+                        else if (angleRemaining <= 0.01f)
+                        {
+                            visualGrid[r, c].transform.localRotation = Quaternion.identity;
+                        }
+
+                        visualOffsets[r, c] = Vector3.MoveTowards(visualOffsets[r, c], Vector3.zero, Time.deltaTime * speed);
+                    }
+
+                    Vector3 wiggleOffset = Vector3.zero;
+                    if (isWiggling)
+                    {
+                        float wiggleAmount = 0.04f * cellSize;
+                        float wiggleX = Mathf.Sin(Time.time * 50f) * wiggleAmount;
+                        wiggleOffset = new Vector3(wiggleX, 0f, 0f);
+                    }
+
+                    visualGrid[r, c].transform.localPosition = GridToLocalPosition(r, c) + visualOffsets[r, c] + wiggleOffset;
                 }
             }
         }
@@ -213,15 +284,42 @@ namespace KaziCevheri.Grid
         public void AnimateCellMove(int fromR, int fromC, int toR, int toC)
         {
             if (visualOffsets == null) return;
-            if (!IsValidCoords(toR, toC)) return;
+            if (!IsValidCoords(toR, toC) || !IsValidCoords(fromR, fromC)) return;
 
             Vector3 fromPos = GridToLocalPosition(fromR, fromC);
             Vector3 toPos = GridToLocalPosition(toR, toC);
-            visualOffsets[toR, toC] = fromPos - toPos;
+
+            // Inherit the remaining offset from the source cell to keep the motion perfectly continuous
+            Vector3 remainingOffset = visualOffsets[fromR, fromC];
+            visualOffsets[toR, toC] = (fromPos - toPos) + remainingOffset;
+            visualOffsets[fromR, fromC] = Vector3.zero;
+
+            // Inherit the rotation as well to prevent snap if it was already rotating
+            Quaternion remainingRotation = visualGrid[fromR, fromC] != null ? visualGrid[fromR, fromC].transform.localRotation : Quaternion.identity;
+            if (visualGrid[fromR, fromC] != null) visualGrid[fromR, fromC].transform.localRotation = Quaternion.identity;
 
             if (visualGrid[toR, toC] != null)
             {
-                visualGrid[toR, toC].transform.localPosition = fromPos;
+                visualGrid[toR, toC].transform.localPosition = toPos + visualOffsets[toR, toC];
+                
+                // If it is a horizontal slide, apply starting roll rotation
+                if (fromR == toR && fromC != toC)
+                {
+                    float rollAngle = (toC > fromC) ? 90f : -90f;
+                    visualGrid[toR, toC].transform.localRotation = Quaternion.Euler(0, 0, rollAngle) * remainingRotation;
+                }
+                else
+                {
+                    visualGrid[toR, toC].transform.localRotation = remainingRotation;
+                }
+            }
+        }
+
+        public void SetWiggle(int r, int c, bool wiggle)
+        {
+            if (wiggleCells != null && IsValidCoords(r, c))
+            {
+                wiggleCells[r, c] = wiggle;
             }
         }
 
@@ -282,6 +380,17 @@ namespace KaziCevheri.Grid
                 if (fallingFloorSprite == null) fallingFloorSprite = spriteConfig.fallingFloorSprite;
                 if (oneWayGateSprite == null) oneWayGateSprite = spriteConfig.oneWayGateSprite;
                 if (timedBlockSprite == null) timedBlockSprite = spriteConfig.timedBlockSprite;
+
+                if (metalBoulderSprite == null) metalBoulderSprite = spriteConfig.metalBoulderSprite;
+                if (ironBallSprite == null) ironBallSprite = spriteConfig.ironBallSprite;
+                if (crystalEnergySprite == null) crystalEnergySprite = spriteConfig.crystalEnergySprite;
+                if (ancientPartSprite == null) ancientPartSprite = spriteConfig.ancientPartSprite;
+                if (secretCapsuleSprite == null) secretCapsuleSprite = spriteConfig.secretCapsuleSprite;
+                if (radioactiveCrystalSprite == null) radioactiveCrystalSprite = spriteConfig.radioactiveCrystalSprite;
+                if (laserSourceSprite == null) laserSourceSprite = spriteConfig.laserSourceSprite;
+                if (mirrorSlashSprite == null) mirrorSlashSprite = spriteConfig.mirrorSlashSprite;
+                if (mirrorBackslashSprite == null) mirrorBackslashSprite = spriteConfig.mirrorBackslashSprite;
+                if (goldSprite == null) goldSprite = spriteConfig.goldSprite;
             }
 
             for (int i = 0; i < dirtSprites.Length; i++)
@@ -320,6 +429,17 @@ namespace KaziCevheri.Grid
             if (fallingFloorSprite == null) fallingFloorSprite = CreateProceduralSprite(CellType.FallingFloor);
             if (oneWayGateSprite == null) oneWayGateSprite = CreateProceduralSprite(CellType.OneWayGate);
             if (timedBlockSprite == null) timedBlockSprite = CreateProceduralSprite(CellType.TimedBlock);
+
+            if (metalBoulderSprite == null) metalBoulderSprite = CreateProceduralSprite(CellType.MetalBoulder);
+            if (ironBallSprite == null) ironBallSprite = CreateProceduralSprite(CellType.IronBall);
+            if (crystalEnergySprite == null) crystalEnergySprite = CreateProceduralSprite(CellType.CrystalEnergy);
+            if (ancientPartSprite == null) ancientPartSprite = CreateProceduralSprite(CellType.AncientPart);
+            if (secretCapsuleSprite == null) secretCapsuleSprite = CreateProceduralSprite(CellType.SecretCapsule);
+            if (radioactiveCrystalSprite == null) radioactiveCrystalSprite = CreateProceduralSprite(CellType.RadioactiveCrystal);
+            if (laserSourceSprite == null) laserSourceSprite = CreateProceduralSprite(CellType.LaserSource);
+            if (mirrorSlashSprite == null) mirrorSlashSprite = CreateProceduralSprite(CellType.MirrorSlash);
+            if (mirrorBackslashSprite == null) mirrorBackslashSprite = CreateProceduralSprite(CellType.MirrorBackslash);
+            if (goldSprite == null) goldSprite = CreateProceduralSprite(CellType.Gold);
         }
 
         public void InitializeGrid(int cols, int newRows)
@@ -346,6 +466,7 @@ namespace KaziCevheri.Grid
             visualGrid = new GameObject[newRows, cols];
             spriteRenderers = new SpriteRenderer[newRows, cols];
             visualOffsets = new Vector3[newRows, cols];
+            wiggleCells = new bool[newRows, cols];
 
             for (int r = 0; r < newRows; r++)
             {
@@ -438,6 +559,11 @@ namespace KaziCevheri.Grid
                 grid[r, c] = cell;
                 OnTerrainChanged(r, c, cell.type);
                 UpdateCellVisual(r, c);
+
+                if (cell.type == CellType.RadioactiveCrystal)
+                {
+                    EnsureRadioactiveTickerRunning();
+                }
             }
         }
 
@@ -457,6 +583,11 @@ namespace KaziCevheri.Grid
                 }
                 OnTerrainChanged(r, c, type);
                 UpdateCellVisual(r, c);
+
+                if (type == CellType.RadioactiveCrystal)
+                {
+                    EnsureRadioactiveTickerRunning();
+                }
             }
         }
 
@@ -517,6 +648,7 @@ namespace KaziCevheri.Grid
                     }
                 }
             }
+            RenderLasers();
         }
 
         private void UpdateCellVisual(int r, int c)
@@ -526,7 +658,6 @@ namespace KaziCevheri.Grid
             SpriteRenderer sr = spriteRenderers[r, c];
             CellType type = grid[r, c].type;
             sr.color = Color.white; // Default reset color
-            sr.transform.localRotation = Quaternion.identity; // Default reset rotation
 
             Sprite spriteToUse = null;
             if (spriteConfig != null)
@@ -559,16 +690,32 @@ namespace KaziCevheri.Grid
                 else if (gateDir == 2) sr.transform.localRotation = Quaternion.Euler(0, 0, 90); // Left
                 else if (gateDir == 3) sr.transform.localRotation = Quaternion.Euler(0, 0, 270); // Right
             }
+            else
+            {
+                if (visualOffsets == null || visualOffsets[r, c] == Vector3.zero)
+                {
+                    sr.transform.localRotation = Quaternion.identity;
+                }
+            }
 
             if (type != CellType.Empty && spriteToUse != null && !type.IsDirt())
             {
                 sr.sprite = spriteToUse;
                 sr.enabled = true;
+
+                // Adjust scale dynamically to match the grid cell size (cellSize)
+                float spriteWidth = spriteToUse.rect.width / spriteToUse.pixelsPerUnit;
+                float spriteHeight = spriteToUse.rect.height / spriteToUse.pixelsPerUnit;
+                float scaleX = (spriteWidth > 0f) ? (cellSize / spriteWidth) : 1f;
+                float scaleY = (spriteHeight > 0f) ? (cellSize / spriteHeight) : 1f;
+                sr.transform.localScale = new Vector3(scaleX, scaleY, 1f);
             }
             else
             {
                 sr.sprite = null;
                 sr.enabled = false;
+                float defaultScale = cellSize / 0.5f;
+                sr.transform.localScale = new Vector3(defaultScale, defaultScale, 1f);
             }
         }
 
@@ -1240,6 +1387,116 @@ namespace KaziCevheri.Grid
             tex.SetPixels(colors);
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 64f);
+        }
+
+        private Coroutine radioactiveTickerCoroutine;
+
+        public void EnsureRadioactiveTickerRunning()
+        {
+            if (radioactiveTickerCoroutine == null)
+            {
+                radioactiveTickerCoroutine = StartCoroutine(RadioactiveTicker());
+            }
+        }
+
+        private System.Collections.IEnumerator RadioactiveTicker()
+        {
+            while (true)
+            {
+                bool anyCrystals = false;
+                int rows = Rows;
+                int cols = Columns;
+
+                var crystals = new System.Collections.Generic.List<Vector2Int>();
+                for (int r = 0; r < rows; r++)
+                {
+                    for (int c = 0; c < cols; c++)
+                    {
+                        if (GetCell(r, c).type == CellType.RadioactiveCrystal)
+                        {
+                            crystals.Add(new Vector2Int(c, r));
+                            anyCrystals = true;
+                        }
+                    }
+                }
+
+                if (!anyCrystals)
+                {
+                    radioactiveTickerCoroutine = null;
+                    yield break;
+                }
+
+                foreach (var pos in crystals)
+                {
+                    Cell cell = GetCell(pos.y, pos.x);
+                    if (cell.type == CellType.RadioactiveCrystal)
+                    {
+                        cell.metadata--;
+                        if (cell.metadata <= 0)
+                        {
+                            ChainReactionSolver.ExplodeRadioactive(this, pos.y, pos.x);
+                        }
+                        else
+                        {
+                            // Trigger the base SetCell directly to avoid infinite recursive EnsureRadioactiveTickerRunning checks
+                            grid[pos.y, pos.x] = cell;
+                            OnTerrainChanged(pos.y, pos.x, cell.type);
+                            UpdateCellVisual(pos.y, pos.x);
+                        }
+                    }
+                }
+
+                UpdateVisuals();
+                yield return new UnityEngine.WaitForSeconds(1.0f);
+            }
+        }
+
+        private List<LineRenderer> laserLineRenderers = new List<LineRenderer>();
+
+        public void RenderLasers()
+        {
+            var paths = LaserSolver.ActiveLaserPaths;
+            var colors = LaserSolver.ActiveLaserColors;
+
+            while (laserLineRenderers.Count < paths.Count)
+            {
+                GameObject go = new GameObject("LaserBeam_" + laserLineRenderers.Count);
+                go.transform.SetParent(transform);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localScale = Vector3.one;
+
+                LineRenderer lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.startWidth = cellSize * 0.15f;
+                lr.endWidth = cellSize * 0.15f;
+                lr.positionCount = 0;
+                lr.sortingOrder = 10; // Draw on top of cells
+
+                lr.material = new Material(Shader.Find("Sprites/Default"));
+                laserLineRenderers.Add(lr);
+            }
+
+            for (int i = 0; i < laserLineRenderers.Count; i++)
+            {
+                if (i < paths.Count)
+                {
+                    laserLineRenderers[i].gameObject.SetActive(true);
+                    var path = paths[i];
+                    laserLineRenderers[i].positionCount = path.Count;
+                    laserLineRenderers[i].SetPositions(path.ToArray());
+
+                    Color col = Color.red;
+                    if (colors[i] == LaserColor.Blue) col = Color.cyan;
+                    else if (colors[i] == LaserColor.Green) col = Color.green;
+
+                    laserLineRenderers[i].startColor = col;
+                    laserLineRenderers[i].endColor = col;
+                }
+                else
+                {
+                    laserLineRenderers[i].gameObject.SetActive(false);
+                }
+            }
         }
     }
 }

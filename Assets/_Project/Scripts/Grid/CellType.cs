@@ -29,6 +29,17 @@ namespace KaziCevheri.Grid
         OneWayGate,
         TimedBlock,
 
+        MetalBoulder,
+        IronBall,
+        CrystalEnergy,
+        AncientPart,
+        SecretCapsule,
+        RadioactiveCrystal,
+        LaserSource,
+        MirrorSlash,
+        MirrorBackslash,
+        Gold,
+
         // Dirt Variants
         Dirt2, Dirt3, Dirt4, Dirt5, Dirt6, Dirt7, Dirt8, Dirt9, Dirt10,
         // Wall Variants
@@ -58,7 +69,26 @@ namespace KaziCevheri.Grid
 
         public static bool IsBoulder(this CellType type)
         {
-            return type == CellType.Boulder || (type >= CellType.Boulder2 && type <= CellType.Boulder10);
+            return type == CellType.Boulder || (type >= CellType.Boulder2 && type <= CellType.Boulder10) || type == CellType.MetalBoulder;
+        }
+
+        public static bool IsAffectedByGravity(this CellType type)
+        {
+            return type.IsBoulder() || type.IsDiamond() || type == CellType.CoolingStone ||
+                   type == CellType.IronBall || type == CellType.CrystalEnergy ||
+                   type == CellType.AncientPart || type == CellType.SecretCapsule ||
+                   type == CellType.RadioactiveCrystal;
+        }
+
+        public static bool IsMagnetic(this CellType type)
+        {
+            return type == CellType.MetalBoulder || type == CellType.IronBall ||
+                   type == CellType.Diamond || type == CellType.Gold;
+        }
+
+        public static bool IsMirror(this CellType type)
+        {
+            return type == CellType.MirrorSlash || type == CellType.MirrorBackslash;
         }
     }
 }

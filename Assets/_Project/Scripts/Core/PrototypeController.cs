@@ -62,6 +62,7 @@ namespace KaziCevheri.Core
         public int CollectedDiamonds => collectedDiamonds;
         public bool IsExitOpen => collectedDiamonds >= requiredDiamonds;
         public int MoveCount => moveCount;
+        public bool IsMouseOverDebugUI => false;
 
         private void Start()
         {
@@ -154,7 +155,7 @@ namespace KaziCevheri.Core
 
         private void Update()
         {
-            if (GameManager.Instance.CurrentState != GameState.Gameplay) return;
+            if (GameManager.Instance == null || GameManager.Instance.CurrentState != GameState.Gameplay) return;
 
             // Check combo timeout
             if (chainCount > 0 && Time.time - lastDiamondCrushTime > comboTimeout)
@@ -169,6 +170,57 @@ namespace KaziCevheri.Core
                 bool hasMasterDrill = MergeBoard.Instance != null && MergeBoard.Instance.HasMasterDrill();
                 inputController.debounceTime = hasMasterDrill ? 0.096f : 0.12f;
             }
+
+            // Keyboard-based level skipping (100% robust cheat hotkeys)
+            if (UnityEngine.InputSystem.Keyboard.current != null)
+            {
+                int targetLvl = shaftIndex;
+                bool changed = false;
+
+                if (UnityEngine.InputSystem.Keyboard.current.pageUpKey.wasPressedThisFrame)
+                {
+                    targetLvl = Mathf.Clamp(shaftIndex + 1, 1, 60);
+                    changed = true;
+                }
+                else if (UnityEngine.InputSystem.Keyboard.current.pageDownKey.wasPressedThisFrame)
+                {
+                    targetLvl = Mathf.Clamp(shaftIndex - 1, 1, 60);
+                    changed = true;
+                }
+                else if (UnityEngine.InputSystem.Keyboard.current.homeKey.wasPressedThisFrame)
+                {
+                    targetLvl = Mathf.Clamp(shaftIndex + 10, 1, 60);
+                    changed = true;
+                }
+                else if (UnityEngine.InputSystem.Keyboard.current.endKey.wasPressedThisFrame)
+                {
+                    targetLvl = Mathf.Clamp(shaftIndex - 10, 1, 60);
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    GenerateNewShaft(targetLvl);
+                    if (SaveManager.Instance != null && SaveManager.Instance.Progress != null)
+                    {
+                        SaveManager.Instance.Progress.currentShaftIndex = targetLvl;
+                        SaveManager.Instance.SaveProgress();
+                    }
+                }
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.CurrentState != GameState.Gameplay) return;
+
+            // Simple text label at the top-left (no clicks, pure display)
+            GUIStyle style = new GUIStyle(GUI.skin.label);
+            style.fontSize = 18;
+            style.fontStyle = FontStyle.Bold;
+            style.normal.textColor = Color.yellow;
+            
+            GUI.Label(new Rect(15, 15, 600, 35), $"Level: {shaftIndex} (PageUp/Down: +/-1, Home/End: +/-10)", style);
         }
 
         private void LateUpdate()
@@ -318,6 +370,7 @@ namespace KaziCevheri.Core
         }
 
         private bool isGravityRunning = false;
+        private Coroutine postMoveGravityCoroutine;
 
         public void HandleDigInput(int dir)
         {
@@ -384,43 +437,64 @@ namespace KaziCevheri.Core
                     tutorialController.ProcessPlayerMove();
                 }
 
-                StartCoroutine(ResolvePostMoveGravity());
+                StartResolvePostMoveGravity();
             }
         }
 
         private void HandleTNTExploded()
         {
-            StartCoroutine(ResolvePostMoveGravity());
+            StartResolvePostMoveGravity();
         }
+
+        private void StartResolvePostMoveGravity()
+        {
+            pendingGravity = true;
+            if (isGravityRunning) return; // Current loop will pick up pending flag
+            postMoveGravityCoroutine = StartCoroutine(ResolvePostMoveGravity());
+        }
+
+        private bool pendingGravity = false;
 
         private IEnumerator ResolvePostMoveGravity()
         {
-            if (isGravityRunning) yield break;
             isGravityRunning = true;
             isProcessing = true;
 
             // Drill Passive: Speed up step delay in gravity solver
             bool hasMasterDrill = MergeBoard.Instance != null && MergeBoard.Instance.HasMasterDrill();
-            float stepDelay = hasMasterDrill ? 0.16f : 0.20f;
+            float stepDelay = gridSystem.CellSize / (playerCharacter != null ? playerCharacter.MoveSpeed : 12f);
+            if (hasMasterDrill)
+            {
+                stepDelay *= 0.8f;
+            }
 
-            yield return StartCoroutine(ChainReactionSolver.ResolveGravityCoroutine(
-                gridSystem,
-                OnDiamondsCrushed,
-                null, // onComplete handled below
-                stepDelay,
-                () => playerCharacter != null ? playerCharacter.GridPos : Vector2Int.zero
-            ));
+            while (pendingGravity)
+            {
+                pendingGravity = false;
+
+                yield return StartCoroutine(ChainReactionSolver.ResolveGravityCoroutine(
+                    gridSystem,
+                    OnDiamondsCrushed,
+                    null,
+                    stepDelay,
+                    () => playerCharacter != null ? playerCharacter.GridPos : Vector2Int.zero
+                ));
+            }
 
             // Check if a falling block crushed the player BEFORE releasing input
-            Vector2Int pPos = playerCharacter.GridPos;
-            Cell playerCell = gridSystem.GetCell(pPos.y, pPos.x);
-            if (playerCell.type == CellType.Boulder || playerCell.type == CellType.Lava || playerCell.type == CellType.MovingBlock)
+            if (playerCharacter != null)
             {
-                playerCharacter.Crush();
+                Vector2Int pPos = playerCharacter.GridPos;
+                Cell playerCell = gridSystem.GetCell(pPos.y, pPos.x);
+                if (playerCell.type == CellType.Boulder || playerCell.type == CellType.Lava || playerCell.type == CellType.MovingBlock)
+                {
+                    playerCharacter.Crush();
+                }
             }
 
             isGravityRunning = false;
             isProcessing = false;
+            postMoveGravityCoroutine = null;
         }
 
         private void OnDiamondsCrushed(int amount)

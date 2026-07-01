@@ -15,11 +15,14 @@ Shader "Custom/URP_TerrainShader"
     {
         Tags 
         { 
-            "RenderType"="Opaque" 
+            "RenderType"="Transparent" 
             "RenderPipeline"="UniversalPipeline" 
-            "Queue"="Geometry" 
+            "Queue"="Transparent" 
         }
         LOD 100
+
+        Blend SrcAlpha OneMinusSrcAlpha
+        ZWrite Off
 
         Pass
         {
@@ -93,6 +96,12 @@ Shader "Custom/URP_TerrainShader"
             {
                 float borderFactor = input.color.a;
 
+                // Soft alpha falloff based on original borderFactor
+                float alpha = smoothstep(0.1, 0.9, borderFactor);
+
+                // Constant-width smoothstep to eliminate pixelated aliasing of the edge border without fwidth artifacts
+                borderFactor = smoothstep(0.48, 0.52, borderFactor);
+
                 // Sample terrain texture using Repeat sampler
                 float4 texCol = SAMPLE_TEXTURE2D(_MainTex, sampler_LinearRepeat, input.uv);
 
@@ -107,7 +116,7 @@ Shader "Custom/URP_TerrainShader"
                 float innerGlow = borderFactor * 0.35 * (1.0 + slowPulse * 0.15);
 
                 // Noise-based color variation (energy flow and noise distortion)
-                float2 noiseUV = input.positionWS.xy * _NoiseScale + float2(_Time.y * _NoiseSpeed, _Time.y * _NoiseSpeed * 0.4);
+                float2 noiseUV = input.uv * _NoiseScale + float2(_Time.y * _NoiseSpeed, _Time.y * _NoiseSpeed * 0.4);
                 float noiseVal = noise(noiseUV);
                 float colorVar = noiseVal * 0.12;
 
@@ -121,7 +130,7 @@ Shader "Custom/URP_TerrainShader"
                 // Add the edge glow and the soft inner diffusion glow
                 finalColor.rgb += _EdgeColor.rgb * (edgeGlow + innerGlow);
 
-                return half4(finalColor.rgb, 1.0);
+                return half4(finalColor.rgb, alpha);
             }
             ENDHLSL
         }

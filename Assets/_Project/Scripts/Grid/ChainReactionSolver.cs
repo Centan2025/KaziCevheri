@@ -29,6 +29,7 @@ namespace KaziCevheri.Grid
                 bool changed = false;
                 int diamondsCrushedThisStep = 0;
                 Vector2Int currentPlayerPos = getPlayerPos != null ? getPlayerPos() : default;
+                bool[,] processed = new bool[rows, cols];
 
                 // 1. Cooling Stones checks
                 CheckCoolingStones(gridSystem);
@@ -36,33 +37,65 @@ namespace KaziCevheri.Grid
                 // Update metal doors based on pressure plates dynamically
                 UpdateMetalDoorsState(gridSystem, currentPlayerPos);
 
-                // 2. Scan bottom-up for gravity (fall + slide)
-                for (int r = rows - 2; r >= 0; r--)
+                // 2. Scan entire grid for gravity (fall + slide)
+                for (int r = rows - 1; r >= 0; r--)
                 {
                     for (int c = 0; c < cols; c++)
                     {
+                        if (processed[r, c]) continue;
+
                         Cell cell = gridSystem.GetCell(r, c);
 
-                        // Only Boulders, Diamonds, and CoolingStones are affected by gravity
-                        if (!cell.type.IsBoulder()
-                            && !cell.type.IsDiamond()
-                            && cell.type != CellType.CoolingStone)
+                        // Check if affected by gravity
+                        if (!cell.type.IsAffectedByGravity())
                             continue;
 
-                        Cell below = gridSystem.GetCell(r + 1, c);
+                        // Get dynamic gravity direction
+                        Vector2Int gravDir = MagnetismSolver.GetMagneticGravityDirection(gridSystem, r, c, cell.type);
+                        int targetR = r + gravDir.x;
+                        int targetC = c + gravDir.y;
 
-                        // --- A. Fall straight down into truly empty cell ---
-                        if (below.type == CellType.Empty && (!IsPlayerAt(r + 1, c, currentPlayerPos) || cell.isFalling))
+                        if (!gridSystem.IsValidCoords(targetR, targetC)) continue;
+
+                        Cell targetCell = gridSystem.GetCell(targetR, targetC);
+
+                        // --- A. Fall straight into truly empty cell ---
+                        if (targetCell.type == CellType.Empty && !processed[targetR, targetC])
                         {
-                            gridSystem.AnimateCellMove(r, c, r + 1, c);
-                            SwapCellDown(gridSystem, r, c, r + 1, c, cell, true);
+                            if (IsPlayerAt(targetR, targetC, currentPlayerPos))
+                            {
+                                if (ShouldWobbleBeforeFall(cell.type))
+                                {
+                                    gridSystem.SetWiggle(r, c, true); // Warn player by shaking/wiggling
+                                }
+                                changed = true; // Keep gravity loop alive so boulder drops the frame player moves
+                                continue;
+                            }
+
+                            if (ShouldWobbleBeforeFall(cell.type))
+                            {
+                                gridSystem.SetWiggle(r, c, false); // Clear wiggle and drop instantly
+                            }
+
+                            gridSystem.AnimateCellMove(r, c, targetR, targetC);
+                            SwapCellDown(gridSystem, r, c, targetR, targetC, cell, true);
+                            processed[targetR, targetC] = true;
+                            
+                            if (IsPlayerAt(targetR, targetC, currentPlayerPos))
+                            {
+                                var player = UnityEngine.Object.FindFirstObjectByType<KaziCevheri.Core.PlayerCharacter>();
+                                if (player != null)
+                                {
+                                    player.Crush();
+                                }
+                            }
+
                             changed = true;
                             continue;
                         }
 
-                        // --- A2. Fall into PressurePlate → activates plate, crushes plate? Or just triggers it and acts as solid.
-                        // Let's make Boulders trigger PressurePlate on impact.
-                        if (below.type == CellType.PressurePlate && cell.isFalling)
+                        // --- A2. Fall into PressurePlate → activates pressure plate
+                        if (targetCell.type == CellType.PressurePlate && cell.isFalling)
                         {
                             // Trigger all MetalDoors to open
                             for (int pr = 0; pr < rows; pr++)
@@ -76,31 +109,32 @@ namespace KaziCevheri.Grid
                         }
 
                         // --- B. Falling boulder crushes diamond below ---
-                        if (cell.type.IsBoulder() && below.type.IsDiamond()
-                            && cell.isFalling && !IsPlayerAt(r + 1, c, currentPlayerPos))
+                        if (cell.type.IsBoulder() && targetCell.type.IsDiamond()
+                            && cell.isFalling && !IsPlayerAt(targetR, targetC, currentPlayerPos))
                         {
                             diamondsCrushedThisStep++;
-                            gridSystem.SetCellType(r + 1, c, CellType.Empty);
-                            gridSystem.AnimateCellMove(r, c, r + 1, c);
-                            SwapCellDown(gridSystem, r, c, r + 1, c, cell, true);
+                            gridSystem.SetCellType(targetR, targetC, CellType.Empty);
+                            gridSystem.AnimateCellMove(r, c, targetR, targetC);
+                            SwapCellDown(gridSystem, r, c, targetR, targetC, cell, true);
+                            processed[targetR, targetC] = true;
                             changed = true;
                             continue;
                         }
 
                         // --- C. Landing on TNT → Explode ---
-                        if (below.type == CellType.TNT && cell.isFalling)
+                        if (targetCell.type == CellType.TNT && cell.isFalling)
                         {
-                            ExplodeGridTNT(gridSystem, r + 1, c, onDiamondsCrushed);
+                            ExplodeGridTNT(gridSystem, targetR, targetC, onDiamondsCrushed);
                             changed = true;
                             continue;
                         }
 
                         // --- D. SLIDE: Slide off rounded/slippery surfaces (even when stationary) ---
-                        if (below.type.IsBoulder() || below.type.IsDiamond()
-                            || below.type.IsWall() || below.type == CellType.Ice
-                            || below.type == CellType.CoolingStone)
+                        if (targetCell.type.IsBoulder() || targetCell.type.IsDiamond()
+                            || targetCell.type.IsWall() || targetCell.type == CellType.Ice
+                            || targetCell.type == CellType.CoolingStone)
                         {
-                            bool slid = TrySlide(gridSystem, r, c, cell, rows, cols, currentPlayerPos);
+                            bool slid = TrySlideDynamic(gridSystem, r, c, cell, gravDir, rows, cols, currentPlayerPos, processed);
                             if (slid) changed = true;
                         }
                     }
@@ -108,6 +142,10 @@ namespace KaziCevheri.Grid
 
                 // 3. Resolve Magnet pulling
                 ResolveMagnets(gridSystem);
+
+                // 4. Resolve Laser interactions
+                bool lasersChanged = LaserSolver.UpdateLasers(gridSystem);
+                if (lasersChanged) changed = true;
 
                 if (diamondsCrushedThisStep > 0)
                 {
@@ -123,17 +161,22 @@ namespace KaziCevheri.Grid
                         for (int c = 0; c < cols; c++)
                         {
                             Cell cell = gridSystem.GetCell(r, c);
-                            if (cell.isFalling)
-                            {
-                                cell.isFalling = false;
-                                gridSystem.SetCell(r, c, cell);
-                            }
+                             if (cell.isFalling)
+                             {
+                                 cell.isFalling = false;
+                                 if (ShouldWobbleBeforeFall(cell.type))
+                                 {
+                                     cell.metadata = 0;
+                                     gridSystem.SetWiggle(r, c, false);
+                                 }
+                                 gridSystem.SetCell(r, c, cell);
+                             }
                         }
                     }
                     break;
                 }
 
-                yield return new WaitForSeconds(stepDelay);
+                yield return null; // One frame per gravity step — smooth continuous falling
             }
 
             // 4. Spread Lava (only every N resolves)
@@ -155,30 +198,47 @@ namespace KaziCevheri.Grid
         }
 
         /// <summary>
-        /// Tries to slide a falling boulder/diamond left or right when sitting on a round surface.
-        /// Only applies to objects that are already falling (isFalling == true).
+        /// Tries to slide a falling boulder/diamond perpendicular to gravity when sitting on a round surface.
         /// </summary>
-        private static bool TrySlide(GridSystem gridSystem, int r, int c, Cell cell, int rows, int cols, Vector2Int playerPos)
+        private static bool TrySlideDynamic(
+            GridSystem gridSystem,
+            int r,
+            int c,
+            Cell cell,
+            Vector2Int gravDir,
+            int rows,
+            int cols,
+            Vector2Int playerPos,
+            bool[,] processed)
         {
-            if (r + 1 >= rows) return false;
+            // Perpendicular direction offsets to slide into
+            Vector2Int[] perps = {
+                new Vector2Int(-gravDir.y, gravDir.x),
+                new Vector2Int(gravDir.y, -gravDir.x)
+            };
 
-            // Try left first, then right
-            int[] dirs = { -1, 1 };
-            foreach (int dir in dirs)
+            foreach (var perp in perps)
             {
-                int sideC = c + dir;
+                int sideR = r + perp.x;
+                int sideC = c + perp.y;
 
-                if (sideC < 0 || sideC >= cols) continue;
+                if (!gridSystem.IsValidCoords(sideR, sideC)) continue;
 
-                Cell side = gridSystem.GetCell(r, sideC);
-                Cell belowSide = gridSystem.GetCell(r + 1, sideC);
+                int belowSideR = sideR + gravDir.x;
+                int belowSideC = sideC + gravDir.y;
 
-                // Side must be truly empty AND below-side must be truly empty
-                if (side.type == CellType.Empty && !IsPlayerAt(r, sideC, playerPos)
-                    && belowSide.type == CellType.Empty)
+                if (!gridSystem.IsValidCoords(belowSideR, belowSideC)) continue;
+
+                Cell side = gridSystem.GetCell(sideR, sideC);
+                Cell belowSide = gridSystem.GetCell(belowSideR, belowSideC);
+
+                // Side must be truly empty AND gravity-target from side must be truly empty
+                if (side.type == CellType.Empty && !IsPlayerAt(sideR, sideC, playerPos) && !processed[sideR, sideC]
+                    && belowSide.type == CellType.Empty && !IsPlayerAt(belowSideR, belowSideC, playerPos) && !processed[belowSideR, belowSideC])
                 {
-                    gridSystem.AnimateCellMove(r, c, r, sideC);
-                    SwapCellDown(gridSystem, r, c, r, sideC, cell, true);
+                    gridSystem.AnimateCellMove(r, c, sideR, sideC);
+                    SwapCellDown(gridSystem, r, c, sideR, sideC, cell, true);
+                    processed[sideR, sideC] = true;
                     return true;
                 }
             }
@@ -192,6 +252,8 @@ namespace KaziCevheri.Grid
         /// </summary>
         private static void SwapCellDown(GridSystem gridSystem, int fromR, int fromC, int toR, int toC, Cell sourceCell, bool markFalling)
         {
+            gridSystem.SetWiggle(fromR, fromC, false);
+            gridSystem.SetWiggle(toR, toC, false);
             Cell emptied = new Cell
             {
                 type = CellType.Empty,
@@ -228,6 +290,37 @@ namespace KaziCevheri.Grid
                     {
                         Cell cell = gridSystem.GetCell(nr, nc);
                         if (cell.type.IsDirt() || cell.type.IsBoulder() || cell.type == CellType.Ice)
+                        {
+                            gridSystem.SetCellType(nr, nc, CellType.Empty);
+                        }
+                        else if (cell.type == CellType.TNT)
+                        {
+                            ExplodeGridTNT(gridSystem, nr, nc, onDiamondsCrushed);
+                        }
+                        else if (cell.type == CellType.Crystal)
+                        {
+                            gridSystem.SetCellType(nr, nc, CellType.Empty);
+                            onDiamondsCrushed?.Invoke(2);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static void ExplodeRadioactive(GridSystem gridSystem, int r, int c, Action<int> onDiamondsCrushed = null)
+        {
+            int radius = 1;
+            gridSystem.SetCellType(r, c, CellType.Empty);
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    int nr = r + dy;
+                    int nc = c + dx;
+                    if (gridSystem.IsValidCoords(nr, nc))
+                    {
+                        Cell cell = gridSystem.GetCell(nr, nc);
+                        if (cell.type.IsDirt() || cell.type.IsBoulder() || cell.type == CellType.Ice || cell.type == CellType.RadioactiveCrystal)
                         {
                             gridSystem.SetCellType(nr, nc, CellType.Empty);
                         }
@@ -504,6 +597,11 @@ namespace KaziCevheri.Grid
                     }
                 }
             }
+        }
+
+        private static bool ShouldWobbleBeforeFall(CellType type)
+        {
+            return type.IsBoulder() || type.IsDiamond() || type == CellType.IronBall || type == CellType.Gold;
         }
     }
 }

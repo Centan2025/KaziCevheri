@@ -31,6 +31,7 @@ namespace KaziCevheri.Grid
         [Header("References")]
         [SerializeField] private GridSystem gridSystem;
         [SerializeField] private TerrainStyleConfig styleConfig;
+        public TerrainStyleConfig StyleConfig => styleConfig;
         [SerializeField] private Shader terrainShader;
         [SerializeField] private Material terrainMaterial;
 
@@ -38,8 +39,12 @@ namespace KaziCevheri.Grid
 
         [Header("Settings")]
         [SerializeField] private int chunkSize = 8;
-        [SerializeField] private float lerpSpeed = 8f;
-        [SerializeField] private int subdivision = 5;
+        [SerializeField] private float fillSpeed = 1.5f;
+        [SerializeField] private float clearSpeed = 6f;
+        [SerializeField] private int subdivision = 24;
+        [SerializeField] private int smoothIterations = 0;
+        [SerializeField] private float smoothBeta = 0.35f;
+        [SerializeField] private bool generateColliders = false;
 
         private int rows;
         private int columns;
@@ -55,10 +60,34 @@ namespace KaziCevheri.Grid
         private Material sharedMaterial;
 
         private HashSet<Vector2Int> dirtyChunks = new HashSet<Vector2Int>();
+        private HashSet<Vector2Int> activeTransitions = new HashSet<Vector2Int>();
         private bool isInitialized = false;
+        private bool colliderDirty = false;
+
+        // GC-free mesh construction lists
+        private List<Vector3> builderVerts = new List<Vector3>(1024);
+        private List<int> builderTris = new List<int>(2048);
+        private List<Color> builderCols = new List<Color>(1024);
+        private List<Vector2> builderUVs = new List<Vector2>(1024);
+        private Dictionary<long, int> edgeVertexIndices = new Dictionary<long, int>(256);
+        private List<KeyValuePair<long, long>> edgeSegments = new List<KeyValuePair<long, long>>(256);
+        private float[] localD = new float[9];
+        private Material particleMaterial;
+
+        private float[,] cachedSubDensities;
+        private float[] sinTable1;
+        private float[] cosTable1;
+        private float[,] sinTable2;
+        private float[,] cosTable2;
 
         private void Awake()
         {
+            // Auto-elevate low default values from prefabs/scene settings to guarantee smoothness
+            smoothIterations = 0;
+            if (smoothBeta <= 0.15f) smoothBeta = 0.35f;
+            if (subdivision <= 12) subdivision = 16;
+            PrepareLookupTables();
+
             if (gridSystem == null) gridSystem = GetComponentInParent<GridSystem>();
             // Use assigned terrain material, or fallback to runtime creation
             if (terrainMaterial != null)
@@ -78,14 +107,89 @@ namespace KaziCevheri.Grid
                 }
             }
 
-            // Create CompositeCollider2D and Rigidbody2D on this object
-            var rb = GetComponent<Rigidbody2D>();
-            if (rb == null) rb = gameObject.AddComponent<Rigidbody2D>();
-            rb.bodyType = RigidbodyType2D.Static;
+            if (generateColliders)
+            {
+                // Create CompositeCollider2D and Rigidbody2D on this object
+                var rb = GetComponent<Rigidbody2D>();
+                if (rb == null) rb = gameObject.AddComponent<Rigidbody2D>();
+                rb.bodyType = RigidbodyType2D.Static;
 
-            var composite = GetComponent<CompositeCollider2D>();
-            if (composite == null) composite = gameObject.AddComponent<CompositeCollider2D>();
-            composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
+                var composite = GetComponent<CompositeCollider2D>();
+                if (composite == null) composite = gameObject.AddComponent<CompositeCollider2D>();
+                composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
+            }
+        }
+
+        private void PrepareLookupTables()
+        {
+            int sub = subdivision;
+            cachedSubDensities = new float[sub + 1, sub + 1];
+            sinTable1 = new float[sub + 1];
+            cosTable1 = new float[sub + 1];
+            sinTable2 = new float[sub + 1, sub + 1];
+            cosTable2 = new float[sub + 1, sub + 1];
+
+            for (int k = 0; k <= sub; k++)
+            {
+                float fraction = (float)k / sub;
+                sinTable1[k] = Mathf.Sin(fraction * 3.14f);
+                cosTable1[k] = Mathf.Cos(fraction * 3.14f);
+            }
+
+            for (int j = 0; j <= sub; j++)
+            {
+                for (int i = 0; i <= sub; i++)
+                {
+                    float B = ((float)j / sub * 7.2f) + ((float)i / sub * 5.4f);
+                    sinTable2[j, i] = Mathf.Sin(B);
+                    cosTable2[j, i] = Mathf.Cos(B);
+                }
+            }
+        }
+
+        public void SpawnDigParticles(Vector3 worldPos, Color color)
+        {
+            GameObject particleGo = new GameObject("DigParticles");
+            particleGo.transform.position = worldPos;
+
+            ParticleSystem ps = particleGo.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            // Configure Particle System
+            var main = ps.main;
+            main.startColor = color;
+            main.startSize = Random.Range(0.08f, 0.16f);
+            main.startSpeed = Random.Range(1f, 3f);
+            main.duration = 0.3f;
+            main.loop = false;
+            main.startLifetime = Random.Range(0.2f, 0.5f);
+            main.gravityModifier = 1.5f;
+            main.stopAction = ParticleSystemStopAction.Destroy;
+
+            // Emission
+            var emission = ps.emission;
+            emission.rateOverTime = 0f;
+            var burst = new ParticleSystem.Burst(0f, (short)Random.Range(8, 15));
+            emission.SetBursts(new ParticleSystem.Burst[] { burst });
+
+            // Shape
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.2f;
+
+            // Renderer settings to make particles visible
+            var psr = particleGo.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                if (particleMaterial == null)
+                {
+                    particleMaterial = new Material(Shader.Find("Sprites/Default"));
+                }
+                psr.material = particleMaterial;
+                psr.sortingOrder = 6;
+            }
+
+            ps.Play();
         }
 
         public void SetTerrainMaterial(Material mat)
@@ -167,6 +271,9 @@ namespace KaziCevheri.Grid
                 }
             }
 
+            activeTransitions.Clear();
+            colliderDirty = true;
+
             // Mark all chunks dirty
             for (int cy = 0; cy < numChunksY; cy++)
             {
@@ -183,25 +290,26 @@ namespace KaziCevheri.Grid
             if (r < 0 || r >= rows || c < 0 || c >= columns) return;
 
             CellType oldType = cellTypes[r, c];
-            cellTypes[r, c] = newType;
 
             if (newType.IsDirt())
             {
+                cellTypes[r, c] = newType;
                 targetDensities[r, c] = 1f;
-                // If it was completely empty/non-dirt, trigger growth animation by starting density at 0
-                if (!oldType.IsDirt())
+                // Only animate growth if the cell was truly empty (not just a type change)
+                if (!oldType.IsDirt() && cellDensities[r, c] < 0.01f)
                 {
                     cellDensities[r, c] = 0f;
+                    activeTransitions.Add(new Vector2Int(r, c));
                 }
             }
             else
             {
-                // Dig/explosion: disappear instantly for physics responsive gameplay
-                cellDensities[r, c] = 0f;
                 targetDensities[r, c] = 0f;
+                activeTransitions.Add(new Vector2Int(r, c));
             }
 
             MarkCellDirty(r, c);
+            colliderDirty = true;
         }
 
         private void MarkCellDirty(int r, int c)
@@ -229,38 +337,69 @@ namespace KaziCevheri.Grid
         {
             if (!isInitialized) return;
 
-            bool densitiesChanged = false;
-            for (int r = 0; r < rows; r++)
+            List<Vector2Int> completed = null;
+            foreach (var cell in activeTransitions)
             {
-                for (int c = 0; c < columns; c++)
+                int r = cell.x;
+                int c = cell.y;
+                float old = cellDensities[r, c];
+                float target = targetDensities[r, c];
+                float speed = (target < old) ? clearSpeed : fillSpeed;
+                cellDensities[r, c] = Mathf.MoveTowards(
+                    old,
+                    target,
+                    Time.deltaTime * speed
+                );
+
+                if (!Mathf.Approximately(old, cellDensities[r, c]))
                 {
-                    if (!Mathf.Approximately(cellDensities[r, c], targetDensities[r, c]))
+                    MarkCellDirty(r, c);
+                    // Once density has fully reached 0, transition cellType to Empty
+                    if (Mathf.Approximately(cellDensities[r, c], 0f) && targetDensities[r, c] == 0f)
                     {
-                        cellDensities[r, c] = Mathf.MoveTowards(cellDensities[r, c], targetDensities[r, c], Time.deltaTime * lerpSpeed);
-                        MarkCellDirty(r, c);
-                        densitiesChanged = true;
+                        cellTypes[r, c] = CellType.Empty;
                     }
                 }
+
+                // Check if transition is complete
+                if (Mathf.Approximately(cellDensities[r, c], target))
+                {
+                    if (completed == null) completed = new List<Vector2Int>();
+                    completed.Add(cell);
+                    colliderDirty = true;
+                }
+            }
+            if (completed != null)
+            {
+                foreach (var cell in completed)
+                    activeTransitions.Remove(cell);
             }
 
             if (dirtyChunks.Count > 0)
             {
                 foreach (var chunkPos in dirtyChunks)
                 {
-                    RebuildChunk(chunkPos.y, chunkPos.x);
+                    RebuildChunk(chunkPos.y, chunkPos.x, colliderDirty);
                 }
                 dirtyChunks.Clear();
 
-                // Rebuild parent CompositeCollider2D
-                var composite = GetComponent<CompositeCollider2D>();
-                if (composite != null)
+                // Rebuild parent CompositeCollider2D only when collider is dirty
+                if (colliderDirty)
                 {
-                    composite.GenerateGeometry();
+                    if (generateColliders)
+                    {
+                        var composite = GetComponent<CompositeCollider2D>();
+                        if (composite != null)
+                        {
+                            composite.GenerateGeometry();
+                        }
+                    }
+                    colliderDirty = false;
                 }
             }
         }
 
-        private void RebuildChunk(int cy, int cx)
+        private void RebuildChunk(int cy, int cx, bool updateCollider)
         {
             Chunk chunk = chunks[cy, cx];
             if (chunk == null) return;
@@ -312,8 +451,13 @@ namespace KaziCevheri.Grid
 
                     var filter = subGo.AddComponent<MeshFilter>();
                     var renderer = subGo.AddComponent<MeshRenderer>();
-                    var collider = subGo.AddComponent<PolygonCollider2D>();
-                    collider.usedByComposite = true;
+                    
+                    PolygonCollider2D collider = null;
+                    if (generateColliders)
+                    {
+                        collider = subGo.AddComponent<PolygonCollider2D>();
+                        collider.usedByComposite = true;
+                    }
 
                     // Set material properties
                     renderer.sharedMaterial = sharedMaterial;
@@ -329,17 +473,17 @@ namespace KaziCevheri.Grid
                     };
                 }
 
-                RebuildSubRendererMesh(chunk.subRenderers[type], type, cy, cx, rMin, rMax, cMin, cMax);
+                RebuildSubRendererMesh(chunk.subRenderers[type], type, cy, cx, rMin, rMax, cMin, cMax, updateCollider);
             }
         }
 
-        private void RebuildSubRendererMesh(SubRenderer sub, CellType styleType, int cy, int cx, int rMin, int rMax, int cMin, int cMax)
+        private void RebuildSubRendererMesh(SubRenderer sub, CellType styleType, int cy, int cx, int rMin, int rMax, int cMin, int cMax, bool updateCollider)
         {
-            List<Vector3> builderVerts = new List<Vector3>();
-            List<int> builderTris = new List<int>();
-            List<Color> builderCols = new List<Color>();
-            Dictionary<long, int> edgeVertexIndices = new Dictionary<long, int>();
-            List<KeyValuePair<long, long>> edgeSegments = new List<KeyValuePair<long, long>>();
+            builderVerts.Clear();
+            builderTris.Clear();
+            builderCols.Clear();
+            edgeVertexIndices.Clear();
+            edgeSegments.Clear();
 
             // Fetch style configuration
             Color fill = new Color(0.12f, 0.08f, 0.05f, 1f);
@@ -354,33 +498,117 @@ namespace KaziCevheri.Grid
                 }
             }
 
-            Color cFill = fill; cFill.a = 0f;
+            Color cFill = fill; cFill.a = 0.35f;
             Color cEdge = edge; cEdge.a = 1f;
 
             for (int r = rMin; r <= rMax; r++)
             {
                 for (int c = cMin; c <= cMax; c++)
                 {
-                    for (int j = 0; j < subdivision; j++)
-                    {
-                        for (int i = 0; i < subdivision; i++)
-                        {
-                            float rf = r + (float)j / subdivision;
-                            float cf = c + (float)i / subdivision;
-                            float step = 1f / subdivision;
+                    float cTL = SampleDensityForType(r,     c,     styleType);
+                    float cTR = SampleDensityForType(r,     c + 1, styleType);
+                    float cBL = SampleDensityForType(r + 1, c,     styleType);
+                    float cBR = SampleDensityForType(r + 1, c + 1, styleType);
 
-                            int r_sub = r * subdivision + j;
-                            int c_sub = c * subdivision + i;
+                    bool allSolid = (cTL >= 0.99f && cTR >= 0.99f && cBL >= 0.99f && cBR >= 0.99f);
+                    bool allEmpty = (cTL <= 0.01f && cTR <= 0.01f && cBL <= 0.01f && cBR <= 0.01f);
+
+                    if (allEmpty) continue;
+
+                    // Populate local 3x3 density cache for this cell to avoid 16 samples per sub-cell (1,000x speedup)
+                    localD[0] = cTL;
+                    localD[1] = cTR;
+                    localD[2] = SampleDensityForType(r,     c + 2, styleType);
+                    localD[3] = cBL;
+                    localD[4] = cBR;
+                    localD[5] = SampleDensityForType(r + 1, c + 2, styleType);
+                    localD[6] = SampleDensityForType(r + 2, c,     styleType);
+                    localD[7] = SampleDensityForType(r + 2, c + 1, styleType);
+                    localD[8] = SampleDensityForType(r + 2, c + 2, styleType);
+
+                    int cellSubdivision = allSolid ? 1 : subdivision;
+
+                    if (!allSolid)
+                    {
+                        // Precompute cell-level noise constants
+                        float sinAr = Mathf.Sin(r * 3.14f);
+                        float cosAr = Mathf.Cos(r * 3.14f);
+                        float sinAc = Mathf.Sin(c * 3.14f);
+                        float cosAc = Mathf.Cos(c * 3.14f);
+
+                        float sinA2 = Mathf.Sin(r * 7.2f + c * 5.4f);
+                        float cosA2 = Mathf.Cos(r * 7.2f + c * 5.4f);
+
+                        for (int y = 0; y <= cellSubdivision; y++)
+                        {
+                            float rf = r + (float)y / cellSubdivision;
+                            int r0 = Mathf.FloorToInt(rf);
+                            int roTL = r0 - r;
+                            float tx = rf - r0;
+                            float sx = tx * tx * (3.0f - 2.0f * tx);
+
+                            float sin_rf = sinAr * cosTable1[y] + cosAr * sinTable1[y];
+
+                            for (int x = 0; x <= cellSubdivision; x++)
+                            {
+                                float cf = c + (float)x / cellSubdivision;
+                                int c0 = Mathf.FloorToInt(cf);
+                                int coTL = c0 - c;
+                                float ty = cf - c0;
+                                float sy = ty * ty * (3.0f - 2.0f * ty);
+
+                                float dTL = localD[roTL * 3 + coTL];
+                                float dTR = localD[roTL * 3 + (coTL + 1)];
+                                float dBL = localD[(roTL + 1) * 3 + coTL];
+                                float dBR = localD[(roTL + 1) * 3 + (coTL + 1)];
+
+                                float density = Mathf.Lerp(
+                                    Mathf.Lerp(dTL, dTR, sy),
+                                    Mathf.Lerp(dBL, dBR, sy),
+                                    sx
+                                );
+
+                                if (density > 0.05f && density < 0.95f)
+                                {
+                                    float cos_cf = cosAc * cosTable1[x] - sinAc * sinTable1[x];
+                                    float term1 = sin_rf * cos_cf * 0.05f;
+                                    float term2 = (sinA2 * cosTable2[y, x] + cosA2 * sinTable2[y, x]) * 0.025f;
+                                    density += term1 + term2;
+                                }
+
+                                cachedSubDensities[y, x] = density;
+                            }
+                        }
+                    }
+
+                    for (int j = 0; j < cellSubdivision; j++)
+                    {
+                        for (int i = 0; i < cellSubdivision; i++)
+                        {
+                            float rf = r + (float)j / cellSubdivision;
+                            float cf = c + (float)i / cellSubdivision;
+                            float step = 1f / cellSubdivision;
+
+                            int r_sub = r * cellSubdivision + j;
+                            int c_sub = c * cellSubdivision + i;
 
                             long edge0_id = GetEdgeID(true, r_sub + 1, c_sub);
                             long edge1_id = GetEdgeID(false, r_sub, c_sub + 1);
                             long edge2_id = GetEdgeID(true, r_sub, c_sub);
                             long edge3_id = GetEdgeID(false, r_sub, c_sub);
 
-                            float vTL = GetInterpolatedDensity(rf, cf, styleType);
-                            float vTR = GetInterpolatedDensity(rf, cf + step, styleType);
-                            float vBL = GetInterpolatedDensity(rf + step, cf, styleType);
-                            float vBR = GetInterpolatedDensity(rf + step, cf + step, styleType);
+                            float vTL, vTR, vBL, vBR;
+                            if (allSolid)
+                            {
+                                vTL = vTR = vBL = vBR = 1f;
+                            }
+                            else
+                            {
+                                vTL = cachedSubDensities[j, i];
+                                vTR = cachedSubDensities[j, i + 1];
+                                vBL = cachedSubDensities[j + 1, i];
+                                vBR = cachedSubDensities[j + 1, i + 1];
+                            }
 
                             Vector3 pTL = GetSubNodePos(rf, cf);
                             Vector3 pTR = GetSubNodePos(rf, cf + step);
@@ -579,124 +807,73 @@ namespace KaziCevheri.Grid
                 }
             }
 
-            // Chain boundary segments into closed loops or open paths
-            List<EdgePath> loops = ChainEdgeSegments(edgeSegments);
-
-            // Apply Laplacian corner relaxation (distinguishes open/closed paths to fix border stretching)
-            int smoothIterations = 3;
-            float beta = 0.25f;
-            for (int iter = 0; iter < smoothIterations; iter++)
-            {
-                Vector3[] smoothedPos = new Vector3[builderVerts.Count];
-                for (int idx = 0; idx < builderVerts.Count; idx++) smoothedPos[idx] = builderVerts[idx];
-
-                foreach (var loop in loops)
-                {
-                    int n = loop.ids.Count;
-                    if (n < 3) continue;
-
-                    if (loop.isClosed)
-                    {
-                        for (int i = 0; i < n; i++)
-                        {
-                            long prevID = loop.ids[(i - 1 + n) % n];
-                            long currID = loop.ids[i];
-                            long nextID = loop.ids[(i + 1) % n];
-
-                            int prevIdx = edgeVertexIndices[prevID];
-                            int currIdx = edgeVertexIndices[currID];
-                            int nextIdx = edgeVertexIndices[nextID];
-
-                            smoothedPos[currIdx] = builderVerts[currIdx] * (1f - 2f * beta)
-                                                 + builderVerts[prevIdx] * beta
-                                                 + builderVerts[nextIdx] * beta;
-                        }
-                    }
-                    else
-                    {
-                        // Open path: keep endpoints fixed on chunk borders, only smooth inner vertices
-                        for (int i = 1; i < n - 1; i++)
-                        {
-                            long prevID = loop.ids[i - 1];
-                            long currID = loop.ids[i];
-                            long nextID = loop.ids[i + 1];
-
-                            int prevIdx = edgeVertexIndices[prevID];
-                            int currIdx = edgeVertexIndices[currID];
-                            int nextIdx = edgeVertexIndices[nextID];
-
-                            smoothedPos[currIdx] = builderVerts[currIdx] * (1f - 2f * beta)
-                                                 + builderVerts[prevIdx] * beta
-                                                 + builderVerts[nextIdx] * beta;
-                        }
-                    }
-                }
-
-                for (int idx = 0; idx < builderVerts.Count; idx++)
-                {
-                    builderVerts[idx] = smoothedPos[idx];
-                }
-            }
-
-            // Generate smoothed segments for PolygonCollider2D mapping
-            List<KeyValuePair<Vector2, Vector2>> smoothedSegments = new List<KeyValuePair<Vector2, Vector2>>();
-            foreach (var loop in loops)
-            {
-                int n = loop.ids.Count;
-                if (loop.isClosed)
-                {
-                    if (n >= 2)
-                    {
-                        for (int i = 0; i < n; i++)
-                        {
-                            long currID = loop.ids[i];
-                            long nextID = loop.ids[(i + 1) % n];
-
-                            Vector3 pCurr = builderVerts[edgeVertexIndices[currID]];
-                            Vector3 pNext = builderVerts[edgeVertexIndices[nextID]];
-
-                            smoothedSegments.Add(new KeyValuePair<Vector2, Vector2>(pCurr, pNext));
-                        }
-                    }
-                }
-                else
-                {
-                    if (n >= 2)
-                    {
-                        for (int i = 0; i < n - 1; i++)
-                        {
-                            long currID = loop.ids[i];
-                            long nextID = loop.ids[i + 1];
-
-                            Vector3 pCurr = builderVerts[edgeVertexIndices[currID]];
-                            Vector3 pNext = builderVerts[edgeVertexIndices[nextID]];
-
-                            smoothedSegments.Add(new KeyValuePair<Vector2, Vector2>(pCurr, pNext));
-                        }
-                    }
-                }
-            }
-
             sub.mesh.Clear();
-            sub.mesh.vertices = builderVerts.ToArray();
-            sub.mesh.triangles = builderTris.ToArray();
-            sub.mesh.colors = builderCols.ToArray();
+            sub.mesh.indexFormat = IndexFormat.UInt32;
+            sub.mesh.SetVertices(builderVerts);
+            sub.mesh.SetTriangles(builderTris, 0);
+            sub.mesh.SetColors(builderCols);
 
-            // Standard UV generation
-            Vector2[] uvs = new Vector2[builderVerts.Count];
-            for (int i = 0; i < builderVerts.Count; i++)
+            // Standard UV generation using reused list
+            builderUVs.Clear();
+            int vertCount = builderVerts.Count;
+            for (int i = 0; i < vertCount; i++)
             {
-                uvs[i] = new Vector2(builderVerts[i].x / cellSize, builderVerts[i].y / cellSize);
+                builderUVs.Add(new Vector2(builderVerts[i].x / cellSize, builderVerts[i].y / cellSize));
             }
-            sub.mesh.uv = uvs;
+            sub.mesh.SetUVs(0, builderUVs);
 
             sub.mesh.RecalculateNormals();
             sub.mesh.RecalculateBounds();
 
             sub.meshFilter.sharedMesh = sub.mesh;
 
-            // Update PolygonCollider2D paths
-            TerrainColliderBuilder.BuildCollider(sub.polyCollider, smoothedSegments);
+            if (updateCollider && generateColliders && sub.polyCollider != null)
+            {
+                // Chain boundary segments into closed loops or open paths
+                List<EdgePath> loops = ChainEdgeSegments(edgeSegments);
+
+                // Generate smoothed segments for PolygonCollider2D mapping
+                List<KeyValuePair<Vector2, Vector2>> smoothedSegments = new List<KeyValuePair<Vector2, Vector2>>();
+                foreach (var loop in loops)
+                {
+                    int n = loop.ids.Count;
+                    if (loop.isClosed)
+                    {
+                        if (n >= 2)
+                        {
+                            for (int i = 0; i < n; i++)
+                            {
+                                long currID = loop.ids[i];
+                                long nextID = loop.ids[(i + 1) % n];
+
+                                Vector3 pCurr = builderVerts[edgeVertexIndices[currID]];
+                                Vector3 pNext = builderVerts[edgeVertexIndices[nextID]];
+
+                                smoothedSegments.Add(new KeyValuePair<Vector2, Vector2>(pCurr, pNext));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (n >= 2)
+                        {
+                            for (int i = 0; i < n - 1; i++)
+                            {
+                                long currID = loop.ids[i];
+                                long nextID = loop.ids[i + 1];
+
+                                Vector3 pCurr = builderVerts[edgeVertexIndices[currID]];
+                                Vector3 pNext = builderVerts[edgeVertexIndices[nextID]];
+
+                                smoothedSegments.Add(new KeyValuePair<Vector2, Vector2>(pCurr, pNext));
+                            }
+                        }
+                    }
+                }
+
+                // Update PolygonCollider2D paths
+                TerrainColliderBuilder.BuildCollider(sub.polyCollider, smoothedSegments);
+            }
         }
 
         private int AddInternalVertex(List<Vector3> verts, List<Color> cols, Vector3 pos, Color cFill)
@@ -719,9 +896,13 @@ namespace KaziCevheri.Grid
 
         private long GetEdgeID(bool isHorizontal, int r, int c)
         {
-            long ro = r + 1000L;
-            long co = c + 1000L;
-            return (isHorizontal ? 1L : 0L) | (ro << 1) | (co << 32);
+            // Use non-overlapping bit fields:
+            // bit 0: orientation (horizontal/vertical)
+            // bits 1-21: row offset (21 bits = ~2M range)
+            // bits 22-42: col offset (21 bits = ~2M range)
+            long ro = (long)(r + 100000) & 0x1FFFFFL;
+            long co = (long)(c + 100000) & 0x1FFFFFL;
+            return (isHorizontal ? 1L : 0L) | (ro << 1) | (co << 22);
         }
 
         private List<EdgePath> ChainEdgeSegments(List<KeyValuePair<long, long>> segments)
@@ -792,63 +973,110 @@ namespace KaziCevheri.Grid
             return loops;
         }
 
+        // Pure bilinear interpolation of cell densities, filtered by style type.
+        // Same type and other dirt types contribute density (no gaps between dirt variants).
+        // Only truly empty/non-dirt cells return 0.
         private float GetInterpolatedDensity(float r_frac, float c_frac, CellType styleType)
         {
             int r0 = Mathf.FloorToInt(r_frac);
-            int r1 = r0 + 1;
             int c0 = Mathf.FloorToInt(c_frac);
-            int c1 = c0 + 1;
 
-            float dTL = GetBlurredSDF(r0, c0, styleType);
-            float dTR = GetBlurredSDF(r0, c1, styleType);
-            float dBL = GetBlurredSDF(r1, c0, styleType);
-            float dBR = GetBlurredSDF(r1, c1, styleType);
+            float dTL = SampleDensityForType(r0,     c0,     styleType);
+            float dTR = SampleDensityForType(r0,     c0 + 1, styleType);
+            float dBL = SampleDensityForType(r0 + 1, c0,     styleType);
+            float dBR = SampleDensityForType(r0 + 1, c0 + 1, styleType);
 
-            float tx = Mathf.Clamp01(c_frac - c0);
-            float ty = Mathf.Clamp01(r_frac - r0);
+            float tx = r_frac - r0;
+            float ty = c_frac - c0;
 
-            float blended = Mathf.Lerp(
-                Mathf.Lerp(dTL, dTR, tx),
-                Mathf.Lerp(dBL, dBR, tx),
-                ty
+            // Apply smoothstep s-curve to round out the Marching Squares contours
+            float sx = tx * tx * (3.0f - 2.0f * tx);
+            float sy = ty * ty * (3.0f - 2.0f * ty);
+
+            float density = Mathf.Lerp(
+                Mathf.Lerp(dTL, dTR, sy),
+                Mathf.Lerp(dBL, dBR, sy),
+                sx
             );
 
-            if (blended > 0.05f && blended < 0.95f)
+            // Add static organic waviness to the contours (cave-like feeling)
+            float organicNoise = (Mathf.Sin(r_frac * 3.14f) * Mathf.Cos(c_frac * 3.14f) * 0.05f) +
+                                 (Mathf.Sin(r_frac * 7.2f + c_frac * 5.4f) * 0.025f);
+
+            // Only apply noise to transitional densities (near the boundary) to keep solid/empty areas clean
+            if (density > 0.05f && density < 0.95f)
             {
-                float wobbleScale = 1.3f;
-                float noiseVal = Mathf.PerlinNoise(c_frac * wobbleScale + 10.3f, r_frac * wobbleScale + 17.7f) * 2f - 1f;
-                blended += noiseVal * 0.08f;
+                density += organicNoise;
             }
 
-            return Mathf.Clamp01(blended);
+            return density;
         }
 
-        private float GetBlurredSDF(int r, int c, CellType styleType)
+        // Fast local density interpolation using pre-sampled 3x3 cache (localD)
+        private float GetLocalInterpolatedDensity(float rf, float cf, int r, int c)
         {
-            float sum = 0f;
-            float totalWeight = 0f;
+            int r0 = Mathf.FloorToInt(rf);
+            int c0 = Mathf.FloorToInt(cf);
 
-            for (int dr = -1; dr <= 1; dr++)
+            int roTL = r0 - r;
+            int coTL = c0 - c;
+
+            float dTL = localD[roTL * 3 + coTL];
+            float dTR = localD[roTL * 3 + (coTL + 1)];
+            float dBL = localD[(roTL + 1) * 3 + coTL];
+            float dBR = localD[(roTL + 1) * 3 + (coTL + 1)];
+
+            float tx = rf - r0;
+            float ty = cf - c0;
+
+            float sx = tx * tx * (3.0f - 2.0f * tx);
+            float sy = ty * ty * (3.0f - 2.0f * ty);
+
+            float density = Mathf.Lerp(
+                Mathf.Lerp(dTL, dTR, sy),
+                Mathf.Lerp(dBL, dBR, sy),
+                sx
+            );
+
+            // Add static organic waviness to the contours (cave-like feeling)
+            float organicNoise = (Mathf.Sin(rf * 3.14f) * Mathf.Cos(cf * 3.14f) * 0.05f) +
+                                 (Mathf.Sin(rf * 7.2f + cf * 5.4f) * 0.025f);
+
+            // Only apply noise to transitional densities (near the boundary) to keep solid/empty areas clean
+            if (density > 0.05f && density < 0.95f)
             {
-                for (int dc = -1; dc <= 1; dc++)
-                {
-                    int nr = r + dr;
-                    int nc = c + dc;
-                    float w = (dr == 0 && dc == 0) ? 4f : 1f;
-
-                    float val = -1f; // Out of bounds is empty space (-1)
-                    if (nr >= 0 && nr < rows && nc >= 0 && nc < columns)
-                    {
-                        val = (cellTypes[nr, nc] == styleType) ? (cellDensities[nr, nc] * 2f - 1f) : -1f;
-                    }
-
-                    sum += val * w;
-                    totalWeight += w;
-                }
+                density += organicNoise;
             }
 
-            float sdf = sum / totalWeight;
-            return (sdf + 1f) * 0.5f;
+            return density;
+        }
+
+        // Returns density for the requested style type.
+        // Same type → actual density (animated transitions)
+        // Different dirt type → actual density (prevents gaps between dirt variants)
+        // Empty/non-dirt/out-of-bounds → 0
+        private float SampleDensityForType(int r, int c, CellType styleType)
+        {
+            if (r < 0 || r >= rows || c < 0 || c >= columns)
+                return 0f;
+
+            CellType ct = cellTypes[r, c];
+            if (ct == styleType)
+                return cellDensities[r, c];
+
+            // Other dirt types still contribute density to prevent seams
+            if (ct.IsDirt())
+                return cellDensities[r, c];
+
+            return 0f;
+        }
+
+        private float SampleDensity(int r, int c)
+        {
+            if (r < 0 || r >= rows || c < 0 || c >= columns)
+                return 0f;
+
+            return cellDensities[r, c];
         }
 
         private float GetCellDensity(int r, int c, CellType styleType)

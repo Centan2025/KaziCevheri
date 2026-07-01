@@ -16,9 +16,10 @@ namespace KaziCevheri.Core
             float targetY = target.position.y + yOffset;
             float targetX = target.position.x;
             
-            // Lerp follow on both axes
-            position.y = Mathf.Lerp(position.y, targetY, Time.deltaTime * lerpSpeed);
-            position.x = Mathf.Lerp(position.x, targetX, Time.deltaTime * lerpSpeed);
+            // Frame-rate independent exponential decay to prevent follow jitter/stuttering
+            float t = 1f - Mathf.Exp(-lerpSpeed * Time.deltaTime);
+            position.y = Mathf.Lerp(position.y, targetY, t);
+            position.x = Mathf.Lerp(position.x, targetX, t);
             transform.position = position;
         }
 

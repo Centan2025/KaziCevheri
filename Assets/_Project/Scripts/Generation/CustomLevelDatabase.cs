@@ -954,13 +954,124 @@ DDD*DDD
 D.....D
 ...E...";
 
+        // Level 51: Manyetik Çekim
+        private const string L51 = @"
+...P...
+DDDDDDD
+DDX.MDD
+DDD.DDD
+DDD*DDD
+DDDDDDD
+D.....D
+...E...";
+
+        // Level 52: Ters Kutup ve Altın
+        private const string L52 = @"
+...P...
+DDDDDDD
+DDY.QDD
+DDD.DDD
+DDD*DDD
+DDDDDDD
+D.....D
+...E...";
+
+        // Level 53: Demir Top İvmesi
+        private const string L53 = @"
+...P...
+DDDDDDD
+DDZ.MDD
+DDD.DDD
+DDD*DDD
+DDDDDDD
+D.....D
+...E...";
+
+        // Level 54: Ganimet Arayışı
+        private const string L54 = @"
+...P...
+DDDDDDD
+D$.N.?D
+DDD.DDD
+DDD*DDD
+DDDDDDD
+D.....D
+...E...";
+
+        // Level 55: Patlama Riski
+        private const string L55 = @"
+...P...
+DDDDDDD
+DD.U.DD
+DDD.DDD
+DDD*DDD
+DDDDDDD
+D.....D
+...E...";
+
+        // Level 56: Kırmızı Yıkım Lazeri
+        private const string L56 = @"
+...P...
+DDD1DDD
+DDD.DDD
+DDD/DDD
+DDD.DDD
+D*..\.D
+D.....D
+...E...";
+
+        // Level 57: Mavi Buz Lazeri
+        private const string L57 = @"
+...P...
+DDHDDDD
+DDD.DDD
+DDDLDDD
+DDD.DDD
+D*..*D
+D.....D
+...E...";
+
+        // Level 58: Yeşil Mutasyon Lazeri
+        private const string L58 = @"
+...P...
+DDGDDDD
+DDD.DDD
+DDDCDDD
+DDD.DDD
+D*..*D
+D.....D
+...E...";
+
+        // Level 59: Optik Labirent
+        private const string L59 = @"
+...P...
+D1.a..D
+DD/..DD
+D...\.D
+DD/..\D
+D*...*D
+D.....D
+...E...";
+
+        // Level 60: Nihai Sınav (Manyetik Lazer Odası)
+        private const string L60 = @"
+...P...
+1.X.M.D
+D/.DD.D
+D\.U..D
+D.Q.Y.D
+D*...*D
+D.....D
+...E...";
+
         private static readonly string[] LevelLayouts = new string[]
         {
             L01, L02, L03, L04, L05, L06, L07, L08, L09, L10,
             L11, L12, L13, L14, L15, L16, L17, L18, L19, L20,
             L21, L22, L23, L24, L25, L26, L27, L28, L29, L30,
             L31, L32, L33, L34, L35, L36, L37, L38, L39, L40,
-            L41, L42, L43, L44, L45, L46, L47, L48, L49, L50
+            L41, L42, L43, L44, L45, L46, L47, L48, L49, L50,
+            L51, L52, L53, L54, L55, L56, L57, L58, L59, L60
         };
 
         /// <summary>
@@ -983,7 +1094,7 @@ D.....D
 
         public static Cell[,] GetLevel(int index, int cols)
         {
-            if (index < 1 || index > 50)
+            if (index < 1 || index > 60)
             {
                 return null;
             }
@@ -1074,6 +1185,24 @@ D.....D
                         case '<': type = CellType.OneWayGate; break; // left (2)
                         case '>': type = CellType.OneWayGate; break; // right (3)
                         case '#': type = CellType.TimedBlock; break; // metadata will hold countdown steps
+
+                        case 'X': type = CellType.MetalBoulder; break;
+                        case 'Z': type = CellType.IronBall; break;
+                        case 'Y': type = CellType.Gold; break;
+                        case '$': type = CellType.CrystalEnergy; break;
+                        case 'N': type = CellType.AncientPart; break;
+                        case '?': type = CellType.SecretCapsule; break;
+                        case 'U': type = CellType.RadioactiveCrystal; break;
+                        case '/': type = CellType.MirrorSlash; break;
+                        case '\\': type = CellType.MirrorBackslash; break;
+                        case 'Q': type = CellType.Magnet; break; // Red Magnet
+                        
+                        case '1': type = CellType.LaserSource; break;
+                        case 'A': type = CellType.LaserSource; break;
+                        case 'H': type = CellType.LaserSource; break;
+                        case 'J': type = CellType.LaserSource; break;
+                        case 'G': type = CellType.LaserSource; break;
+                        case 'K': type = CellType.LaserSource; break;
                     }
 
                     int metadata = 0;
@@ -1082,6 +1211,14 @@ D.....D
                     else if (ch == '<') metadata = 2;
                     else if (ch == '>') metadata = 3;
                     else if (ch == '#') metadata = 6; // default 6 steps for TimedBlock
+                    else if (ch == 'Q') metadata = 1; // Red Magnet - Push
+                    else if (ch == '1') metadata = 2 | (0 << 2); // Red Down
+                    else if (ch == 'A') metadata = 1 | (0 << 2); // Red Right
+                    else if (ch == 'H') metadata = 2 | (1 << 2); // Blue Down
+                    else if (ch == 'J') metadata = 1 | (1 << 2); // Blue Right
+                    else if (ch == 'G') metadata = 2 | (2 << 2); // Green Down
+                    else if (ch == 'K') metadata = 1 | (2 << 2); // Green Right
+                    else if (ch == 'U') metadata = 10;           // Radioactive Crystal 10s countdown
 
                     grid[r, c] = new Cell
                     {

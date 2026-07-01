@@ -33,6 +33,15 @@ namespace KaziCevheri.Input
         {
             if (Pointer.current == null) return;
 
+            // Check if mouse is hovering over debug UI
+            var proto = FindFirstObjectByType<KaziCevheri.Core.PrototypeController>();
+            if (proto != null && proto.IsMouseOverDebugUI)
+            {
+                isDragging = false;
+                activeDragDir = int.MinValue;
+                return;
+            }
+
             if (Pointer.current.press.wasPressedThisFrame)
             {
                 isDragging = true;
@@ -51,22 +60,22 @@ namespace KaziCevheri.Input
             if (Keyboard.current == null) return;
             if (Time.time - lastKeyboardInputTime < debounceTime) return;
 
-            if (Keyboard.current.leftArrowKey.wasPressedThisFrame || Keyboard.current.aKey.wasPressedThisFrame)
+            if (Keyboard.current.leftArrowKey.isPressed || Keyboard.current.aKey.isPressed)
             {
                 TriggerKeyboardInput(-1);
                 return;
             }
-            if (Keyboard.current.rightArrowKey.wasPressedThisFrame || Keyboard.current.dKey.wasPressedThisFrame)
+            if (Keyboard.current.rightArrowKey.isPressed || Keyboard.current.dKey.isPressed)
             {
                 TriggerKeyboardInput(1);
                 return;
             }
-            if (Keyboard.current.downArrowKey.wasPressedThisFrame || Keyboard.current.sKey.wasPressedThisFrame)
+            if (Keyboard.current.downArrowKey.isPressed || Keyboard.current.sKey.isPressed)
             {
                 TriggerKeyboardInput(0);
                 return;
             }
-            if (Keyboard.current.upArrowKey.wasPressedThisFrame || Keyboard.current.wKey.wasPressedThisFrame)
+            if (Keyboard.current.upArrowKey.isPressed || Keyboard.current.wKey.isPressed)
             {
                 TriggerKeyboardInput(2);
                 return;
